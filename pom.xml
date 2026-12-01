@@ -60,12 +60,12 @@
 		<rdf4j.version>6.2.0-M2</rdf4j.version>
 		<slf4j.version>2.0.20</slf4j.version>
 		<lombok.version>1.18.48</lombok.version>
-		<jmolecules.version>2.0.1</jmolecules.version>
+		<jmolecules.version>2.1.0</jmolecules.version>
 		<!-- rdf-cid only: RDFC-1.0 canonicalization (ni-rdf/1). The content hash
 		     (SHA3-256) and its base64url encoding are JDK-native, no extra dependency. -->
-		<titanium-rdfc.version>4.0.0</titanium-rdfc.version>
+		<titanium-rdfc.version>4.1.1</titanium-rdfc.version>
 		<maven-surefire-plugin.version>3.6.1</maven-surefire-plugin.version>
-		<spotless-maven-plugin.version>3.10.4</spotless-maven-plugin.version>
+		<spotless-maven-plugin.version>3.12.0</spotless-maven-plugin.version>
 		<jacoco-maven-plugin.version>0.8.16</jacoco-maven-plugin.version>
 		<!-- Maven Central release (central-release profile): sources + javadoc jars,
 		     GPG signing, Sonatype Central publishing. Host-independent (talks to
@@ -90,7 +90,7 @@
 		     from, so they are pinned here to current stable versions. -->
 		<junit.version>6.1.3</junit.version>
 		<assertj.version>3.27.7</assertj.version>
-		<jackson.version>3.2.4</jackson.version>
+		<jackson.version>3.3.0</jackson.version>
 	</properties>
 
 	<dependencyManagement>
