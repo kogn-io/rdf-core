@@ -68,8 +68,8 @@ public interface DatasetMaintenance {
    * @throws IllegalArgumentException if this implementation cannot store a dataset under {@code id}
    * @throws IllegalStateException if {@code id} names an intact dataset, or something the
    *     implementation cannot tell from one; {@link DatasetLifecycle#delete(DatasetId)} removes either
-   * @throws DatasetStoreLockedException if another owner of the same storage is still creating or
-   *     deleting the dataset; its storage is left untouched
+   * @throws DatasetStoreLockedException if another owner of the same storage is still creating the
+   *     dataset; its storage is left untouched
    * @throws RuntimeException if clearing the leftover fails, or if it cannot be determined what is
    *     stored under {@code id}
    */
