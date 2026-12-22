@@ -16,8 +16,9 @@ import io.kogn.rdf.terms.RDFTerm;
  * <p>Wraps an RDF4J {@link org.eclipse.rdf4j.query.BindingSet} and adapts it
  * to our API.</p>
  *
- * <p>The port data model has no RDF 1.2 triple terms ({@code <<( s p o )>>}). A store can still
- * hold one, because a SPARQL update accepts it; a result row binding one is rejected on creation
+ * <p>The port data model has no RDF 1.2 triple terms ({@code <<( s p o )>>}) and no directional
+ * language strings ({@code "x"@en--ltr}). A store can still hold them, because a SPARQL update
+ * accepts them, and a query can compute them; a result row binding one is rejected on creation
  * with an {@link IllegalStateException}, so {@code select} fails instead of the first access to the
  * value.</p>
  */
@@ -29,12 +30,12 @@ final class RDF4JBindingSet implements BindingSet {
    * Wraps the given RDF4J binding set.
    *
    * @param rdf4jBindingSet the RDF4J binding set to adapt
-   * @throws IllegalStateException if a binding is an RDF 1.2 triple term, which the port data model
-   *     cannot represent
+   * @throws IllegalStateException if a binding is an RDF 1.2 triple term or directional language
+   *     string, which the port data model cannot represent
    */
   RDF4JBindingSet(org.eclipse.rdf4j.query.BindingSet rdf4jBindingSet) {
     for (final org.eclipse.rdf4j.query.Binding binding : rdf4jBindingSet) {
-      RDF4JConverters.requireNoTripleTerm(binding.getValue(), "bound to ?" + binding.getName());
+      RDF4JConverters.requireRDF11Term(binding.getValue(), "bound to ?" + binding.getName());
     }
     this.rdf4jBindingSet = rdf4jBindingSet;
   }

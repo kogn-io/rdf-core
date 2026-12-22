@@ -60,9 +60,9 @@ import io.kogn.rdf.terms.IRI;
  *       literal at all.</li>
  * </ul>
  *
- * <p>The read paths of this library reject a triple term too, but report it as an
- * {@link IllegalStateException}, since there it is the state of the store. Here the document is
- * the input, and the rejection is an {@link RDFImportException} like that of any other document
+ * <p>The read paths of this library reject a stored triple term or directional language string
+ * too, but report it as an {@link IllegalStateException}, since there it is the state of the
+ * store. Here the document is the input, and the rejection is an {@link RDFImportException} like that of any other document
  * that cannot be read.</p>
  */
 public interface GraphImport {

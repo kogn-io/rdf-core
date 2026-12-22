@@ -72,10 +72,12 @@ public class SparqlQueryRdf4j implements SparqlQuery {
   /**
    * {@inheritDoc}
    *
-   * <p>Rejects an RDF 1.2 triple term in the result with an {@link IllegalStateException}: a SPARQL
-   * update can store one, the port data model cannot represent it.</p>
+   * <p>Rejects an RDF 1.2 triple term or directional language string in the result with an
+   * {@link IllegalStateException}: a SPARQL update can store either, the port data model can
+   * represent neither.</p>
    *
-   * @throws IllegalStateException if the result holds an RDF 1.2 triple term
+   * @throws IllegalStateException if the result holds an RDF 1.2 triple term or directional
+   *     language string
    */
   @Override
   public ReadableGraph construct(final String sparql, final Map<String, RDFTerm> bindings) {
@@ -84,7 +86,7 @@ public class SparqlQueryRdf4j implements SparqlQuery {
       final GraphQuery query = SparqlErrors
           .bound(SparqlErrors.translating(() -> conn.prepareGraphQuery(QueryLanguage.SPARQL, sparql)), bindings);
       final Model model = SparqlErrors.translating(() -> QueryResults.asModel(query.evaluate()));
-      RDF4JConverters.requireNoTripleTerms(model);
+      RDF4JConverters.requireRDF11Terms(model);
       return RDF4JValues.toGraph(model);
     }
   }

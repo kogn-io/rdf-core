@@ -45,9 +45,11 @@ import io.kogn.rdf.terms.RDFTerm;
  *
  * <p><strong>Content outside the RDF 1.1 data model is not checked.</strong> Keeping the store
  * within the data model (see {@link io.kogn.rdf.terms}) is the caller's responsibility: an
- * update that stores an RDF 1.2 triple term is not rejected. Reading such content back through
- * {@link GraphStore#snapshot(io.kogn.rdf.terms.IRI)} or {@link SparqlQuery} fails with an
- * {@link IllegalStateException}; {@link DatasetExport} writes it out as it is.</p>
+ * update that stores an RDF 1.2 triple term or directional language string is not rejected.
+ * Reading such content back through {@link GraphStore#snapshot(io.kogn.rdf.terms.IRI)},
+ * {@link DatasetTx#match} or {@link SparqlQuery} fails with an {@link IllegalStateException};
+ * {@link DatasetExport} writes it out as it is. An update can also remove it again, by naming it
+ * ({@code DELETE DATA}) or by a pattern that matches it ({@code DELETE WHERE}).</p>
  */
 public interface SparqlUpdate {
 

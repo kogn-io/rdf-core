@@ -142,9 +142,9 @@ import io.kogn.rdf.terms.ReadableGraph;
  * with its default index spec ({@code spoc,posc,cosp}); a {@code NativeStore} with the RDF4J default
  * {@code spoc,posc} has no index led by the object or by the graph, so it scans the
  * whole store for it, every graph of the dataset included (history and content store
- * too), once per blank node of the slice. A triple term (RDF 1.2) in a pattern
- * an operation reads makes it fail with {@link IllegalStateException}, as
- * {@link DatasetTx#match} documents.</p>
+ * too), once per blank node of the slice. A triple term or a directional language
+ * string (both RDF 1.2) in a pattern an operation reads makes it fail with
+ * {@link IllegalStateException}, as {@link DatasetTx#match} documents.</p>
  *
  * <p><strong>Union reads.</strong> On a versioned dataset a query without {@code FROM}
  * or {@code GRAPH} runs over the union of all named graphs and sees the library's

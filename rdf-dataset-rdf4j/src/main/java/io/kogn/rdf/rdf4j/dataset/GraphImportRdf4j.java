@@ -57,7 +57,7 @@ import io.kogn.rdf.terms.SimpleRdf;
  * parser creates the literal, so the message carries the line the parser reports (RDF4J's Turtle
  * parser gives no column for these). A triple term is refused while the
  * statement carrying it is handled, through the same check the read paths use
- * ({@code RDF4JConverters.requireNoTripleTerm}); that message names the line the parser had
+ * ({@code RDF4JConverters.requireRDF11Term}); that message names the line the parser had
  * reached. Either way a document fails at its first such content, not after it has been read
  * completely.</p>
  */
@@ -188,8 +188,8 @@ public class GraphImportRdf4j implements GraphImport {
     @Override
     public void handleStatement(final Statement statement) {
       try {
-        RDF4JConverters.requireNoTripleTerm(statement.getSubject(), "subject");
-        RDF4JConverters.requireNoTripleTerm(statement.getObject(), "object of " + statement.getPredicate());
+        RDF4JConverters.requireRDF11Term(statement.getSubject(), "subject");
+        RDF4JConverters.requireRDF11Term(statement.getObject(), "object of " + statement.getPredicate());
       } catch (final IllegalStateException e) {
         final String where = line < 0 ? "" : " [line " + line + "]";
         throw new RDFImportException(FAILED + e.getMessage() + where, e);

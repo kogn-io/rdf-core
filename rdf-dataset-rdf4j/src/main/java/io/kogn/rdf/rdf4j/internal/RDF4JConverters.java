@@ -101,29 +101,39 @@ public final class RDF4JConverters {
   }
 
   /**
-   * Rejects an RDF 1.2 triple term, which the port data model cannot represent but a SPARQL update
-   * can store.
+   * Rejects an RDF 1.2 term — a triple term or a directional language string — which the port data
+   * model cannot represent but a SPARQL update can store.
    *
    * @param value the RDF4J value read from the store; may be {@code null}
    * @param position where the value was found, for the message (e.g. {@code "object of <p>"})
-   * @throws IllegalStateException if {@code value} is a triple term
+   * @throws IllegalStateException if {@code value} is a triple term or a literal with a base
+   *     direction
    */
-  public static void requireNoTripleTerm(Value value, String position) {
+  public static void requireRDF11Term(Value value, String position) {
     if (value instanceof org.eclipse.rdf4j.model.TripleTerm) {
-      throw new IllegalStateException("RDF 1.2 triple term is not supported by the port data model (" + position + ")");
+      throw unsupported("triple term", position);
+    }
+    if (value instanceof org.eclipse.rdf4j.model.Literal literal
+        && literal.getBaseDirection() != org.eclipse.rdf4j.model.Literal.BaseDirection.NONE) {
+      throw unsupported("directional language string", position);
     }
   }
 
+  private static IllegalStateException unsupported(String kind, String position) {
+    return new IllegalStateException("RDF 1.2 " + kind + " is not supported by the port data model (" + position + ")");
+  }
+
   /**
-   * Rejects every statement whose object is an RDF 1.2 triple term, see
-   * {@link #requireNoTripleTerm(Value, String)}.
+   * Rejects every statement whose object is an RDF 1.2 term, see
+   * {@link #requireRDF11Term(Value, String)}.
    *
    * @param statements the statements read from the store
-   * @throws IllegalStateException if one of them has a triple term as object
+   * @throws IllegalStateException if one of them has a triple term or a directional language string
+   *     as object
    */
-  public static void requireNoTripleTerms(Iterable<org.eclipse.rdf4j.model.Statement> statements) {
+  public static void requireRDF11Terms(Iterable<org.eclipse.rdf4j.model.Statement> statements) {
     for (final org.eclipse.rdf4j.model.Statement statement : statements) {
-      requireNoTripleTerm(statement.getObject(), "object of " + statement.getPredicate());
+      requireRDF11Term(statement.getObject(), "object of " + statement.getPredicate());
     }
   }
 
