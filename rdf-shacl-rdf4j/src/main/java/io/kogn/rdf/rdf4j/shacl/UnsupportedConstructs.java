@@ -3,8 +3,8 @@
 
 package io.kogn.rdf.rdf4j.shacl;
 
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -21,11 +21,19 @@ import org.eclipse.rdf4j.model.vocabulary.RSX;
 import org.eclipse.rdf4j.model.vocabulary.SHACL;
 import org.eclipse.rdf4j.query.MalformedQueryException;
 import org.eclipse.rdf4j.query.QueryLanguage;
+import org.eclipse.rdf4j.query.algebra.Difference;
+import org.eclipse.rdf4j.query.algebra.Extension;
 import org.eclipse.rdf4j.query.algebra.FunctionCall;
+import org.eclipse.rdf4j.query.algebra.Join;
+import org.eclipse.rdf4j.query.algebra.LeftJoin;
 import org.eclipse.rdf4j.query.algebra.TupleExpr;
+import org.eclipse.rdf4j.query.algebra.UnaryTupleOperator;
+import org.eclipse.rdf4j.query.algebra.Union;
 import org.eclipse.rdf4j.query.algebra.Var;
 import org.eclipse.rdf4j.query.algebra.evaluation.function.FunctionRegistry;
 import org.eclipse.rdf4j.query.algebra.helpers.AbstractQueryModelVisitor;
+import org.eclipse.rdf4j.query.parser.ParsedQuery;
+import org.eclipse.rdf4j.query.parser.ParsedTupleQuery;
 import org.eclipse.rdf4j.query.parser.QueryParserUtil;
 
 import io.kogn.rdf.shacl.ShaclValidationException;
@@ -97,6 +105,16 @@ final class UnsupportedConstructs {
 
   private static final String SHAPES_GRAPH_VARIABLE = "shapesGraph";
 
+  private static final String PATH_VARIABLE = "PATH";
+
+  /** The only spelling of the variable {@code PATH} RDF4J replaces by the path of the property shape. */
+  private static final String REPLACED_PATH = " $PATH ";
+
+  /** Stands in for the path when a query is parsed for the check. */
+  private static final String ANY_PATH = " <urn:path> ";
+
+  private static final String THIS_VARIABLE = "this";
+
   private UnsupportedConstructs() {
   }
 
@@ -121,12 +139,28 @@ final class UnsupportedConstructs {
         throw unsupported(SHACL.FLAGS + " " + statement.getObject(), statement.getSubject());
       }
     }
+    for (IRI parameter : List.of(SHACL.OR, SHACL.ALTERNATIVE_PATH)) {
+      for (Resource subject : shapes.filter(null, parameter, RDF.NIL).subjects()) {
+        throw unsupported(parameter + " with an empty list", subject);
+      }
+    }
+    for (Statement statement : shapes.filter(null, SHACL.NODE, null)) {
+      if (statement.getObject() instanceof Resource shape && isPropertyShape(shapes, shape)) {
+        throw unsupported(SHACL.NODE + " with the property shape " + shape + " as its value", statement.getSubject());
+      }
+    }
     for (Statement statement : shapes.filter(null, SHACL.TARGET_PROP, null)) {
       rejectUnsupportedTarget(shapes, statement.getSubject(), statement.getObject());
     }
-    for (Value constraint : shapes.filter(null, SHACL.SPARQL, null).objects()) {
-      rejectUnsupportedQuery(shapes, constraint);
+    for (Statement statement : shapes.filter(null, SHACL.SPARQL, null)) {
+      if (statement.getObject() instanceof Resource constraint) {
+        rejectUnsupportedConstraint(shapes, statement.getSubject(), constraint);
+      }
     }
+  }
+
+  private static boolean isPropertyShape(Model shapes, Resource shape) {
+    return shapes.contains(shape, SHACL.PATH, null);
   }
 
   /**
@@ -169,49 +203,87 @@ final class UnsupportedConstructs {
     if (!types.contains(SHACL.SPARQL_TARGET)) {
       throw unsupported(SHACL.TARGET_PROP + " " + node + " of type " + types, shape);
     }
-    rejectUnsupportedQuery(shapes, node);
+    for (Value select : shapes.filter(node, SHACL.SELECT, null).objects()) {
+      TupleExpr query = checkedQuery(prefixes(shapes, node) + select.stringValue(), node, false);
+      if (!alwaysBindsThis(query)) {
+        throw rejected("the target query of " + node + " can return a row without ?" + THIS_VARIABLE
+            + ", for which the RDF4J backend would report on nodes that are no target");
+      }
+    }
   }
 
   /**
-   * Rejects a query of {@code user} that reads {@code $shapesGraph} or calls a function RDF4J does
-   * not know. RDF4J leaves the variable unbound, and an unknown function in a {@code FILTER} is an
-   * expression error, so either way the query quietly finds nothing. A query that does not parse is
-   * left to RDF4J, which fails on it.
+   * Whether every row of {@code query} has a value for {@code ?this}. An expression that computes the
+   * value counts as one that does, though it can fail on a row.
    */
-  private static void rejectUnsupportedQuery(Model shapes, Value user) {
-    if (!(user instanceof Resource node)) {
-      return;
+  private static boolean alwaysBindsThis(TupleExpr query) {
+    if (query.getAssuredBindingNames().contains(THIS_VARIABLE)) {
+      return true;
     }
-    for (Value select : shapes.filter(node, SHACL.SELECT, null).objects()) {
-      parse(prefixes(shapes, node) + select.stringValue()).ifPresent(query -> query.visit(new QueryCheck(node)));
+    return switch (query) {
+    case Extension extension ->
+      extension.getElements().stream().anyMatch(element -> THIS_VARIABLE.equals(element.getName()))
+          || alwaysBindsThis(extension.getArg());
+    case Union union -> alwaysBindsThis(union.getLeftArg()) && alwaysBindsThis(union.getRightArg());
+    case Join join -> alwaysBindsThis(join.getLeftArg()) || alwaysBindsThis(join.getRightArg());
+    case LeftJoin join -> alwaysBindsThis(join.getLeftArg());
+    case Difference minus -> alwaysBindsThis(minus.getLeftArg());
+    case UnaryTupleOperator operator ->
+      query.getBindingNames().contains(THIS_VARIABLE) && alwaysBindsThis(operator.getArg());
+    default -> false;
+    };
+  }
+
+  /**
+   * On a property shape RDF4J replaces the path placeholder in the text of the query. Elsewhere
+   * {@code PATH} is a variable like any other.
+   */
+  private static void rejectUnsupportedConstraint(Model shapes, Resource shape, Resource constraint) {
+    boolean onPath = isPropertyShape(shapes, shape);
+    for (Value select : shapes.filter(constraint, SHACL.SELECT, null).objects()) {
+      String query = prefixes(shapes, constraint) + select.stringValue();
+      checkedQuery(onPath ? query.replace(REPLACED_PATH, ANY_PATH) : query, constraint, onPath);
     }
   }
 
-  /** Parses {@code query}, with {@code $PATH} replaced as RDF4J does if it does not parse without. */
-  private static Optional<TupleExpr> parse(String query) {
-    for (String candidate : List.of(query, query.replace(" $PATH ", " <urn:path> "))) {
-      try {
-        return Optional.of(QueryParserUtil.parseQuery(QueryLanguage.SPARQL, candidate, null).getTupleExpr());
-      } catch (MalformedQueryException e) {
-        // the next candidate, or RDF4J itself, which reports the malformed query
-      }
+  /**
+   * Returns the parsed {@code query} of {@code user}, or rejects it if it does not parse, is no
+   * {@code SELECT}, reads {@code $shapesGraph}, calls a function RDF4J does not know or, with
+   * {@code onPath}, still holds the variable {@code PATH}. RDF4J leaves these variables unbound, and
+   * an unknown function in a {@code FILTER} is an expression error, so the query quietly finds
+   * something else than it asks for.
+   */
+  private static TupleExpr checkedQuery(String query, Resource user, boolean onPath) {
+    ParsedQuery parsed;
+    try {
+      parsed = QueryParserUtil.parseQuery(QueryLanguage.SPARQL, query, null);
+    } catch (MalformedQueryException e) {
+      throw new ShaclValidationException("the SPARQL query of " + user + " does not parse: " + e.getMessage(), e);
     }
-    return Optional.empty();
+    if (!(parsed instanceof ParsedTupleQuery)) {
+      throw rejected("the sh:select of " + user + " is no SELECT query");
+    }
+    parsed.getTupleExpr().visit(new QueryCheck(user, onPath));
+    return parsed.getTupleExpr();
   }
 
+  /**
+   * The declarations {@code user} refers to. As RDF4J reads them, the same prefix declared twice with
+   * the same namespace is one declaration; with two namespaces the query does not parse.
+   */
   private static String prefixes(Model shapes, Resource user) {
-    StringBuilder prologue = new StringBuilder();
+    Set<String> prologue = new LinkedHashSet<>();
     for (Value owner : shapes.filter(user, SHACL.PREFIXES, null).objects()) {
       for (Value declaration : owner instanceof Resource node
           ? shapes.filter(node, SHACL.DECLARE, null).objects()
           : List.<Value>of()) {
         if (declaration instanceof Resource node) {
           String prefix = firstValue(shapes, node, SHACL.PREFIX_PROP);
-          prologue.append("PREFIX " + prefix + ": <" + firstValue(shapes, node, SHACL.NAMESPACE_PROP) + ">\n");
+          prologue.add("PREFIX " + prefix + ": <" + firstValue(shapes, node, SHACL.NAMESPACE_PROP) + ">\n");
         }
       }
     }
-    return prologue.toString();
+    return String.join("", prologue);
   }
 
   private static String firstValue(Model shapes, Resource subject, IRI predicate) {
@@ -219,17 +291,23 @@ final class UnsupportedConstructs {
   }
 
   private static ShaclValidationException unsupported(String construct, Resource user) {
-    return new ShaclValidationException("the shapes graph uses " + construct + " (on " + user
-        + "), which the RDF4J backend does not evaluate; it would report conformance it never checked", null);
+    return rejected("the shapes graph uses " + construct + " (on " + user
+        + "), which the RDF4J backend does not evaluate; it could report conformance it never checked");
+  }
+
+  private static ShaclValidationException rejected(String reason) {
+    return new ShaclValidationException(reason, null);
   }
 
   /** Looks for what RDF4J cannot answer in the query of {@code user}. */
   private static final class QueryCheck extends AbstractQueryModelVisitor<RuntimeException> {
 
     private final Resource user;
+    private final boolean onPath;
 
-    QueryCheck(Resource user) {
+    QueryCheck(Resource user, boolean onPath) {
       this.user = user;
+      this.onPath = onPath;
     }
 
     @Override
@@ -244,6 +322,9 @@ final class UnsupportedConstructs {
     public void meet(Var variable) {
       if (SHAPES_GRAPH_VARIABLE.equals(variable.getName())) {
         throw unsupported("the SPARQL variable $" + SHAPES_GRAPH_VARIABLE, user);
+      }
+      if (onPath && PATH_VARIABLE.equals(variable.getName())) {
+        throw unsupported("the SPARQL variable PATH other than as $PATH between two spaces", user);
       }
     }
   }

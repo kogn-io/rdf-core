@@ -506,7 +506,9 @@ Settled semantics worth knowing before consuming it:
   and declarations that do nothing until something uses them. Everything else —
   repetition paths, `sh:xone`, validators, `sh:entailment`, SHACL-JS,
   `sh:expression`, a misspelled term — is rejected, as are targets other than
-  `sh:SPARQLTarget` and queries that call an unknown function. A term counts as
+  `sh:SPARQLTarget`, queries that do not parse or call an unknown function, and
+  the few cases where RDF4J evaluates a known term wrongly without a word, such as
+  an empty `sh:or` or `sh:node` on a property shape. A term counts as
   used where it is a predicate or the type of a target, so the SHACL vocabulary
   may be part of the shapes graph. The class Javadoc of `ShaclValidationRdf4j`
   holds the full list and what the check cannot tell
@@ -522,10 +524,12 @@ Settled semantics worth knowing before consuming it:
   shape it was handed. This matters for `validate(g, g, options)`, where a data
   graph naming its shapes graph is also the shapes graph. In the data graph the
   triple is plain data and stays. `owl:imports` is not followed.
-- **Every result is reported.** RDF4J caps results at 1000 per constraint by
-  default; the adapter lifts that cap and the total one, so `results()` is
-  complete. The price is memory: a run over badly broken data holds every result
-  at once.
+- **The number of results is not capped.** RDF4J caps results at 1000 per constraint by
+  default; the adapter lifts that cap and the total one. One gap remains: where
+  two focus nodes reach the same value node, RDF4J can report a result of certain
+  nested shapes for one of them only, and inside `sh:qualifiedValueShape` that can
+  even make the report conform. The class Javadoc names the shapes. The price is
+  memory: a run over badly broken data holds every result at once.
 - **Validation opens no network connection.** A shapes graph may come from an
   untrusted source, so a SPARQL query in it that holds a `SERVICE` call ends the run
   with `ShaclValidationException` before any part of the query is evaluated. The

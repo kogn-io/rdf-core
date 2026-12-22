@@ -21,6 +21,11 @@ ask for no validation; an unknown term is rejected. Predicates of a foreign
 vocabulary are annotations, except those the implementation knows to be
 constraints.
 
+The same goes for a construct the backend knows but evaluates wrongly wherever it
+is used, an empty `sh:or` in RDF4J for instance. A backend defect that shows only
+with particular data is no reason to reject the shape. It is documented by the
+implementation instead.
+
 The decision of ADR-0007 to switch the backend's extensions off stands. Shapes
 that use them are now rejected instead of ignored.
 
@@ -28,6 +33,11 @@ that use them are now rejected instead of ignored.
 
 - Breaking: a shapes graph that conformed only because a construct was ignored
   now raises an exception.
+- "In full" is about constructs, so a known defect of the backend remains. RDF4J can
+  lose a result where two focus nodes share a value node, for a property shape
+  nested in `sh:and` or `sh:or` and for `sh:node` with a closed shape. Within
+  `sh:qualifiedValueShape` the report can then conform wrongly. Rejecting these
+  shapes would hit many common shapes graphs that are evaluated correctly.
 - The positive list follows the backend. An RDF4J upgrade that evaluates more, or
   a new SHACL version with new terms, needs an update of the list; until then
   such a term is rejected, which is the safe side.

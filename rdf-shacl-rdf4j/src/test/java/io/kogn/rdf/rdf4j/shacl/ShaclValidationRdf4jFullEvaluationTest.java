@@ -41,6 +41,12 @@ class ShaclValidationRdf4jFullEvaluationTest {
   /** A constraint {@code ex:bob} violates, to tell a shape that fires from one that does not. */
   private static final String NAME_REQUIRED = " sh:property [ sh:path ex:name ; sh:minCount 1 ] ";
 
+  /** Two ontologies declaring the same prefix, one with a namespace typed {@code xsd:anyURI}. */
+  private static final String TWO_DECLARATIONS = """
+      ex:o1 sh:declare [ sh:prefix "ex" ; sh:namespace "https://example.org/" ] .
+      ex:o2 sh:declare [ sh:prefix "ex" ; sh:namespace "https://example.org/"^^xsd:anyURI ] .
+      """;
+
   private final ShaclValidationRdf4j validation = new ShaclValidationRdf4j();
 
   private final Graph person = graph("ex:bob a ex:Person ; ex:knows ex:alice .");
@@ -148,6 +154,142 @@ class ShaclValidationRdf4jFullEvaluationTest {
         "ex:S sh:targetClass ex:Person ; sh:property [ sh:minCount 1 ;"
             + " sh:path [ sh:inversePath ex:name ; sh:alternativePath ( ex:knows ex:name ) ] ] .",
         "several path operators");
+  }
+
+  /** RDF4J tells the cells of a sequence from an operator by order of lookup, and drops the other one. */
+  @Test
+  void sequenceThatIsAlsoAPathOperatorIsRejected() {
+    assertRejected(
+        "ex:S sh:targetClass ex:Person ; sh:property [ sh:minCount 1 ;"
+            + " sh:path [ rdf:first ex:knows ; rdf:rest ( ex:name ) ; sh:inversePath ex:knows ] ] .",
+        "several path operators");
+  }
+
+  /** {@code sh:node} takes a node shape; RDF4J reads any shape there as one and drops the path. */
+  @ParameterizedTest
+  @ValueSource(strings = {"sh:node ex:P .", "sh:property [ sh:path ex:knows ; sh:node ex:P ] .",
+      "sh:not [ sh:node ex:P ] ."})
+  void nodeConstraintOnAPropertyShapeIsRejected(final String constraint) {
+    assertRejected(
+        "ex:P a sh:PropertyShape ; sh:path ex:knows ; sh:in ( ex:bob ) . ex:S sh:targetClass ex:Person ; " + constraint,
+        SH + "node");
+  }
+
+  /** The other shape-expecting parameters take a property shape as well, and RDF4J follows its path. */
+  @ParameterizedTest
+  @ValueSource(strings = {"sh:property ex:P", "sh:and ( ex:P )", "sh:or ( ex:P )",
+      "sh:not [ sh:path ex:knows ; sh:in ( ex:alice ) ]",
+      "sh:property [ sh:path [ sh:inversePath ex:none ] ; sh:maxCount 0 ] ; sh:and ( [ sh:node [ sh:property ex:P ] ] )"})
+  void propertyShapeIsEvaluatedWhereAnyShapeIsExpected(final String constraint) {
+    assertBobViolates("ex:P a sh:PropertyShape ; sh:path ex:knows ; sh:in ( ex:bob ) . ex:S sh:targetClass ex:Person ; "
+        + constraint + " .");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"sh:or ()", "sh:not [ sh:or () ]", "sh:property [ sh:path ex:knows ; sh:or () ]",
+      "sh:property [ sh:path ex:knows ; sh:qualifiedMinCount 1 ; sh:qualifiedValueShape [ sh:or () ] ]"})
+  void emptyOrIsRejected(final String constraint) {
+    assertRejected("ex:S sh:targetClass ex:Person ; " + constraint + " .", SH + "or");
+  }
+
+  /** SHACL wants at least two members; RDF4J takes the path without any for one that matches. */
+  @Test
+  void emptyAlternativePathIsRejected() {
+    assertRejected(
+        "ex:S sh:targetClass ex:Person ; sh:property [ sh:path [ sh:alternativePath () ] ; sh:minCount 1 ] .",
+        SH + "alternativePath");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"sh:in ()", "sh:not [ sh:and () ]", "sh:closed true ; sh:ignoredProperties ()",
+      "sh:property [ sh:path ex:knows ; sh:in () ]", "sh:property [ sh:path ex:knows ; sh:languageIn () ]"})
+  void emptyListWithAMeaningIsEvaluated(final String constraint) {
+    assertBobViolates("ex:S sh:targetClass ex:Person ; " + constraint + " .");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"sh:and ()", "sh:not [ sh:in () ]", "sh:not [ sh:path ex:knows ; sh:languageIn () ]",
+      "sh:not [ sh:closed true ; sh:ignoredProperties () ]"})
+  void emptyListWithAMeaningCanBeSatisfied(final String constraint) {
+    assertThat(validate(graph("ex:S sh:targetClass ex:Person ; " + constraint + " .")).conforms()).isTrue();
+  }
+
+  /** The same prefix declared twice is one declaration, as RDF4J reads it, and no reason to skip the check. */
+  @ParameterizedTest
+  @ValueSource(strings = {"FILTER(ex:fn(?t))", "GRAPH $shapesGraph { $currentShape ?p ?o }"})
+  void queryWithAPrefixDeclaredTwiceIsChecked(final String pattern) {
+    assertRejected(
+        TWO_DECLARATIONS + "ex:S sh:targetClass ex:Person ; sh:sparql [ sh:prefixes ex:o1, ex:o2 ;"
+            + " sh:select \"SELECT $this WHERE { $this a ?t " + pattern + " }\" ] .",
+        pattern.startsWith("FILTER") ? EX + "fn" : "$shapesGraph");
+  }
+
+  @Test
+  void queryWithAPrefixDeclaredTwiceIsEvaluated() {
+    assertBobViolates(TWO_DECLARATIONS + "ex:S sh:targetClass ex:Person ; sh:sparql [ sh:prefixes ex:o1, ex:o2 ;"
+        + " sh:select \"SELECT $this WHERE { $this a ex:Person }\" ] .");
+  }
+
+  /** Not even RDF4J would see this query, as no shape reaches it. */
+  @Test
+  void queryThatDoesNotParseIsRejected() {
+    assertRejected("ex:S sh:targetClass ex:Person . ex:Unused sh:sparql [ sh:select \"SELECT $this WHERE {\" ] .",
+        "does not parse");
+  }
+
+  /** An {@code ASK} holds where a validator holds; read as a constraint, it would mean the opposite. */
+  @ParameterizedTest
+  @ValueSource(strings = {"ASK { $this ?p ?o }", "CONSTRUCT { $this a ?o } WHERE { $this a ?o }"})
+  void queryThatIsNoSelectIsRejected(final String query) {
+    assertRejected("ex:S sh:targetClass ex:Person ; sh:sparql [ sh:select \"" + query + "\" ] .", "no SELECT query");
+  }
+
+  /** {@code ?PATH} is the same variable as {@code $PATH}, but RDF4J replaces the latter alone. */
+  @ParameterizedTest
+  @ValueSource(strings = {"$this ?PATH ?v", "$this $PATH ?v . $this ?PATH ?w", "$this ?PATH ?v FILTER(?v != $PATH )"})
+  void pathVariableTheBackendDoesNotReplaceIsRejected(final String pattern) {
+    assertRejected("ex:S sh:targetClass ex:Person ; sh:property [ sh:path ex:name ; sh:sparql [ sh:select"
+        + " \"SELECT $this WHERE { FILTER NOT EXISTS { " + pattern + " } }\" ] ] .", "PATH");
+  }
+
+  @Test
+  void pathVariableIsReplacedByThePath() {
+    assertBobViolates("ex:S sh:targetClass ex:Person ; sh:property [ sh:path ex:name ; sh:sparql [ sh:select"
+        + " \"SELECT $this WHERE { FILTER NOT EXISTS { $this $PATH ?v } }\" ] ] .");
+  }
+
+  /** Only a property shape has a path; elsewhere {@code PATH} is a variable like any other. */
+  @ParameterizedTest
+  @ValueSource(strings = {"sh:sparql [ sh:select \"SELECT $this WHERE { $this ?PATH ?v }\" ]",
+      "sh:target [ a sh:SPARQLTarget ; sh:select \"SELECT ?this WHERE { ?this ?PATH ?v }\" ] ; sh:in ()"})
+  void pathVariableOutsideAPropertyShapeIsEvaluated(final String user) {
+    assertBobViolates("ex:S sh:targetNode ex:bob ; " + user + " .");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"SELECT ?that WHERE { ?that ?p ?o }", "SELECT ?this WHERE { ?that ?p ?o }",
+      "SELECT ?this WHERE { ?that a ?t OPTIONAL { ?that <https://example.org/boss> ?this } }",
+      "SELECT ?this WHERE { { ?this a ?t } UNION { ?that a ?t } }",
+      "SELECT ?this WHERE { VALUES (?this ?o) { (UNDEF 1) (<https://example.org/bob> 2) } }", "ASK { ?this ?p ?o }"})
+  void targetQueryThatCanLeaveThisUnboundIsRejected(final String query) {
+    assertRejected("ex:S sh:target [ a sh:SPARQLTarget ; sh:select \"" + query + "\" ] ;" + NAME_REQUIRED + ".",
+        query.startsWith("ASK") ? "no SELECT query" : "?this");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"SELECT * WHERE { ?this a ?t }", "SELECT DISTINCT $this WHERE { $this a ?t }",
+      "SELECT $this WHERE { $this a ?t } LIMIT 5", "SELECT (?x AS ?this) WHERE { ?x a ?t }",
+      "SELECT ?this WHERE { ?x a ?t BIND(?x AS ?this) }",
+      "SELECT ?this WHERE { VALUES ?this { <https://example.org/bob> } }",
+      "SELECT ?this WHERE { ?this a ?t } GROUP BY ?this HAVING(COUNT(?t) > 0)",
+      "SELECT ?this WHERE { ?x a ?t BIND(?x AS ?this) MINUS { ?x <https://example.org/none> ?t } }",
+      "SELECT (SAMPLE(?x) AS ?this) WHERE { ?x a ?t }",
+      "SELECT ?this WHERE { { ?this a ?t } UNION { ?x a ?t BIND(?x AS ?this) } }",
+      "SELECT ?this WHERE { { SELECT ?this WHERE { ?this a ?t } } OPTIONAL { ?this ?p ?o } }",
+      "SELECT ?this WHERE { ?this <https://example.org/none>* ?o . ?this a ?t }",
+      "SELECT ?this WHERE { ?this (<https://example.org/knows>|<https://example.org/likes>)+ ?o }"})
+  void targetQueryThatBindsThisIsEvaluated(final String query) {
+    assertBobViolates("ex:S sh:target [ a sh:SPARQLTarget ; sh:select \"" + query + "\" ] ;" + NAME_REQUIRED + ".");
   }
 
   /** {@code sh:SPARQLFunction} is what declares such a function; RDF4J fails the FILTER on it instead. */
