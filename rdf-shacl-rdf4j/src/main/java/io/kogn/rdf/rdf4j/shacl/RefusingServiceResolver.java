@@ -14,9 +14,8 @@ import org.eclipse.rdf4j.query.algebra.evaluation.federation.FederatedServiceRes
  * Refuses every {@code SERVICE} call of one validation run, so no query in a shapes graph opens a
  * network connection.
  *
- * <p>Refusing alone does not end the run: RDF4J swallows the failure of a {@code SERVICE SILENT}
- * and carries on as if the call had matched. The resolver therefore remembers the refusal, for the
- * validator to ask once the run is over.</p>
+ * <p>The first refusal is remembered, for the validator to ask once the run is over: whatever RDF4J
+ * makes of the exception on its way out, a run that called a service yields no report.</p>
  */
 final class RefusingServiceResolver implements FederatedServiceResolver {
 
@@ -24,8 +23,13 @@ final class RefusingServiceResolver implements FederatedServiceResolver {
 
   @Override
   public FederatedService getService(String serviceUrl) {
-    refusedEndpoint.compareAndSet(null, serviceUrl);
-    throw new QueryEvaluationException("SERVICE is not available during SHACL validation: " + serviceUrl);
+    throw refuse("<" + serviceUrl + ">");
+  }
+
+  /** Remembers the refusal of a call to {@code endpoint} and returns the exception to end it with. */
+  QueryEvaluationException refuse(String endpoint) {
+    refusedEndpoint.compareAndSet(null, endpoint);
+    return new QueryEvaluationException("SERVICE is not available during SHACL validation: " + endpoint);
   }
 
   /** The endpoint of the first call that was refused, empty if the run made none. */
