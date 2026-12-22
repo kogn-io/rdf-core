@@ -94,6 +94,7 @@ class RDF4JGraphTest {
   @Test
   @DisplayName("add rejects a blank node identifier the factory accepts, a lookup or removal does not")
   void invalidBlankNodeIdentifier_isRejectedByAddOnly() {
+    final RDF4JFactory rdf = new RDF4JFactory();
     for (final String identifier : List.of("a b", "-x", "a.")) {
       final Triple triple = rdf.createTriple(rdf.createBlankNode(identifier), PREDICATE, rdf.createLiteral("x"));
       final RDF4JGraph graph = new RDF4JGraph();
