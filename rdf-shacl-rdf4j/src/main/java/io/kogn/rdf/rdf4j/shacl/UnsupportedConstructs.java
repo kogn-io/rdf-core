@@ -23,6 +23,7 @@ import org.eclipse.rdf4j.query.MalformedQueryException;
 import org.eclipse.rdf4j.query.QueryLanguage;
 import org.eclipse.rdf4j.query.algebra.Difference;
 import org.eclipse.rdf4j.query.algebra.Extension;
+import org.eclipse.rdf4j.query.algebra.ExtensionElem;
 import org.eclipse.rdf4j.query.algebra.FunctionCall;
 import org.eclipse.rdf4j.query.algebra.Join;
 import org.eclipse.rdf4j.query.algebra.LeftJoin;
@@ -205,33 +206,46 @@ final class UnsupportedConstructs {
     }
     for (Value select : shapes.filter(node, SHACL.SELECT, null).objects()) {
       TupleExpr query = checkedQuery(prefixes(shapes, node) + select.stringValue(), node, false);
-      if (!alwaysBindsThis(query)) {
-        throw rejected("the target query of " + node + " can return a row without ?" + THIS_VARIABLE
-            + ", for which the RDF4J backend would report on nodes that are no target");
+      if (!alwaysBinds(query, THIS_VARIABLE)) {
+        throw rejected("the target query of " + node + " does not bind ?" + THIS_VARIABLE
+            + " in every row, as far as its patterns tell; for a row without it the RDF4J backend would report on"
+            + " nodes that are no target");
       }
     }
   }
 
   /**
-   * Whether every row of {@code query} has a value for {@code ?this}. An expression that computes the
-   * value counts as one that does, though it can fail on a row.
+   * Whether every row of {@code query} has a value for {@code name}. A plain copy of a variable is as
+   * good as that variable. Any other expression counts as one that has a value, though it can fail on
+   * a row; a {@code FILTER} that drops the rows without a value is not taken into account.
    */
-  private static boolean alwaysBindsThis(TupleExpr query) {
-    if (query.getAssuredBindingNames().contains(THIS_VARIABLE)) {
+  private static boolean alwaysBinds(TupleExpr query, String name) {
+    if (!(query instanceof Extension) && query.getAssuredBindingNames().contains(name)) {
       return true;
     }
     return switch (query) {
-    case Extension extension ->
-      extension.getElements().stream().anyMatch(element -> THIS_VARIABLE.equals(element.getName()))
-          || alwaysBindsThis(extension.getArg());
-    case Union union -> alwaysBindsThis(union.getLeftArg()) && alwaysBindsThis(union.getRightArg());
-    case Join join -> alwaysBindsThis(join.getLeftArg()) || alwaysBindsThis(join.getRightArg());
-    case LeftJoin join -> alwaysBindsThis(join.getLeftArg());
-    case Difference minus -> alwaysBindsThis(minus.getLeftArg());
-    case UnaryTupleOperator operator ->
-      query.getBindingNames().contains(THIS_VARIABLE) && alwaysBindsThis(operator.getArg());
+    case Extension extension -> extensionBinds(extension, name);
+    case Union union -> alwaysBinds(union.getLeftArg(), name) && alwaysBinds(union.getRightArg(), name);
+    case Join join -> alwaysBinds(join.getLeftArg(), name) || alwaysBinds(join.getRightArg(), name);
+    case LeftJoin join -> alwaysBinds(join.getLeftArg(), name);
+    case Difference minus -> alwaysBinds(minus.getLeftArg(), name);
+    case UnaryTupleOperator operator -> query.getBindingNames().contains(name) && alwaysBinds(operator.getArg(), name);
     default -> false;
     };
+  }
+
+  private static boolean extensionBinds(Extension extension, String name) {
+    for (ExtensionElem element : extension.getElements()) {
+      if (name.equals(element.getName())) {
+        if (!(element.getExpr() instanceof Var source)) {
+          return true;
+        }
+        if (!name.equals(source.getName())) {
+          return source.hasValue() || alwaysBinds(extension, source.getName());
+        }
+      }
+    }
+    return alwaysBinds(extension.getArg(), name);
   }
 
   /**

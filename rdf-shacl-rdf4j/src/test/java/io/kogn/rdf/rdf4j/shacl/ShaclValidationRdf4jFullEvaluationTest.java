@@ -270,6 +270,9 @@ class ShaclValidationRdf4jFullEvaluationTest {
   @ValueSource(strings = {"SELECT ?that WHERE { ?that ?p ?o }", "SELECT ?this WHERE { ?that ?p ?o }",
       "SELECT ?this WHERE { ?that a ?t OPTIONAL { ?that <https://example.org/boss> ?this } }",
       "SELECT ?this WHERE { { ?this a ?t } UNION { ?that a ?t } }",
+      "SELECT (?y AS ?this) WHERE { ?x a ?t OPTIONAL { ?x <https://example.org/boss> ?y } }",
+      "SELECT ?this WHERE { ?x a ?t OPTIONAL { ?x <https://example.org/boss> ?y } BIND(?y AS ?z) BIND(?z AS ?this) }",
+      "SELECT ?this WHERE { ?x a ?t { SELECT ?x WHERE { ?x a ?t BIND(?x AS ?this) } } }",
       "SELECT ?this WHERE { VALUES (?this ?o) { (UNDEF 1) (<https://example.org/bob> 2) } }", "ASK { ?this ?p ?o }"})
   void targetQueryThatCanLeaveThisUnboundIsRejected(final String query) {
     assertRejected("ex:S sh:target [ a sh:SPARQLTarget ; sh:select \"" + query + "\" ] ;" + NAME_REQUIRED + ".",
@@ -284,6 +287,11 @@ class ShaclValidationRdf4jFullEvaluationTest {
       "SELECT ?this WHERE { ?this a ?t } GROUP BY ?this HAVING(COUNT(?t) > 0)",
       "SELECT ?this WHERE { ?x a ?t BIND(?x AS ?this) MINUS { ?x <https://example.org/none> ?t } }",
       "SELECT (SAMPLE(?x) AS ?this) WHERE { ?x a ?t }",
+      "SELECT ?this WHERE { ?x a ?t BIND(?x AS ?y) BIND(?y AS ?this) }",
+      "SELECT (?x AS ?y) (?y AS ?this) WHERE { ?x a ?t }", "SELECT ?this WHERE { ?x a ?t BIND(IRI(STR(?x)) AS ?this) }",
+      "SELECT ?this WHERE { { ?x a ?u BIND(?x AS ?this) } ?x a ?t }",
+      "SELECT ?this WHERE { ?x a ?t BIND(?x AS ?this) OPTIONAL { ?x <https://example.org/boss> ?o } }",
+      "SELECT ?this WHERE { ?x a ?t } GROUP BY (?x AS ?this)",
       "SELECT ?this WHERE { { ?this a ?t } UNION { ?x a ?t BIND(?x AS ?this) } }",
       "SELECT ?this WHERE { { SELECT ?this WHERE { ?this a ?t } } OPTIONAL { ?this ?p ?o } }",
       "SELECT ?this WHERE { ?this <https://example.org/none>* ?o . ?this a ?t }",
