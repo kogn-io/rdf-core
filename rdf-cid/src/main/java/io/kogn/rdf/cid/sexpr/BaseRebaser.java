@@ -71,7 +71,8 @@ public final class BaseRebaser {
    *         ({@code [RESERVED_IRI]}), holds an unpaired surrogate or begins with {@code _:}
    *         ({@code [UNSUPPORTED_TERM]}); if {@code to} differs from {@code from} and the graph
    *         already uses an IRI whose base is {@code to}; if a term is none of an RDF 1.1 IRI,
-   *         blank node or literal ({@code [UNSUPPORTED_TERM]}, also a null triple or term); or if the term factory rejects a renamed IRI
+   *         blank node or literal ({@code [UNSUPPORTED_TERM]}, also a null triple or term, and a
+   *         literal of datatype {@code rdf:dirLangString}); or if the term factory rejects a renamed IRI
    */
   public Graph rebase(ReadableGraph graph, IRI from, IRI to) {
     Objects.requireNonNull(graph, "graph must not be null");
@@ -112,6 +113,7 @@ public final class BaseRebaser {
   }
 
   private Literal renamed(Literal literal, String from, String to) {
+    Preconditions.rejectDirLangString(literal, "literal");
     if (literal.getLanguageTag().isPresent()) {
       return rdf.createLiteral(literal.getLexicalForm(), literal.getLanguageTag().get());
     }

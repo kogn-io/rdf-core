@@ -145,10 +145,11 @@ concern:
   defects of the call, which keep their own types and are not worth a retry: a
   term that cannot be converted, a `NullPointerException` for a `null` argument,
   an `IllegalArgumentException` for an empty or blank SPARQL string, and the
-  `IllegalStateException` for an RDF 1.2 triple term in a stored graph that the
-  data model cannot represent. (A triple term in a document handed to
-  `GraphImport` is different: the document is the input, not the store's state,
-  and it fails like any other unreadable document, with `RDFImportException`.)
+  `IllegalStateException` for an RDF 1.2 triple term or directional language
+  string in a stored graph that the data model cannot represent. (Either one in a
+  document handed to `GraphImport` is different: the document is the input, not
+  the store's state, and it fails like any other unreadable document, with
+  `RDFImportException`.)
   Every operation of a `DatasetTx` kept
   past the end of its transaction, the SPARQL ones as well as the graph ones,
   fails with an `IllegalStateException`, deliberately neither of the two neutral
@@ -305,7 +306,7 @@ public member names an RDF4J type:
   literal the store would refuse by running it through the conversion
   `GraphStoreRdf4j#add` applies (`RDF4JConverters.toRDF4JValue`, RDF4J's
   validating literal creation). It adds each statement to the result as it is
-  reported, rejecting a triple term with the same check the read paths use. The
+  reported, rejecting an RDF 1.2 term with the same check the read paths use. The
   result is a backend-free `SimpleGraph`, so it carries no RDF4J type. Both
   forms of `readTurtle` share this one path; the form without a base hands the
   parser no base at all (`null`, not an empty string), and the parser then
@@ -703,9 +704,8 @@ and [CONTRIBUTING](CONTRIBUTING.md) for the day-to-day commands.
 - No default graph / full RDF 1.1 dataset semantics (see above).
 - No RDF 1.2 extensions: the data model is RDF 1.1. Triple terms and
   directional language strings have no representation; keeping them out of a
-  store is the caller's job, the read paths reject a triple term they meet,
-  `GraphImport` rejects both extensions, and `DatasetExport` writes whatever
-  the store holds.
+  store is the caller's job, the read paths and `GraphImport` reject both, and
+  `DatasetExport` writes whatever the store holds.
 - No SPARQL `DESCRIBE`.
 - No object mapping, and no general reasoning or inference layer — this is a
   data-model and store-access abstraction, not a framework. The one exception is

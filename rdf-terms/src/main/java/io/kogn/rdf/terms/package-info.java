@@ -12,7 +12,8 @@
  * ones the reification syntax {@code << s p o >>} produces) and directional language strings
  * ({@code "…"@en--ltr}, {@code rdf:dirLangString}). A backend store may still accept such
  * content. Keeping it out of the store is the caller's responsibility, not something the ports
- * check on write; each implementation states what it enforces when it meets some. The factories
+ * check on write; the dataset ports reject it when a read would have to convert it, and each
+ * implementation states what else it enforces when it meets some. The factories
  * of this module reject {@code rdf:dirLangString} as a plain datatype, see
  * {@link io.kogn.rdf.terms.RDF#createLiteral(String, io.kogn.rdf.terms.IRI)}.</p>
  *

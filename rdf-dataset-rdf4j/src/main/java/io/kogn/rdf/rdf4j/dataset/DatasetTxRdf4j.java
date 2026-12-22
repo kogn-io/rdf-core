@@ -57,7 +57,8 @@ import io.kogn.rdf.terms.ReadableGraph;
  * records it as a cleared context and counts every pattern observed in that context as
  * changed, so the match conflicts even if the clear removed no triple matching it. A
  * {@code MemoryStore} lets such a match commit. Inferred statements are excluded, and an RDF 1.2
- * triple term in the result is rejected like in {@link #snapshot}.</p>
+ * triple term or directional language string in the result is rejected like in
+ * {@link #snapshot}.</p>
  *
  * <p>{@link #add} and {@link #remove} compute their delta per triple, via
  * {@link RepositoryConnection#hasStatement} before mutating each one, instead of sampling
@@ -166,10 +167,12 @@ class DatasetTxRdf4j implements DatasetTx {
   /**
    * {@inheritDoc}
    *
-   * <p>Rejects an RDF 1.2 triple term in the graph with an {@link IllegalStateException}: a SPARQL
-   * update can store one, the port data model cannot represent it.</p>
+   * <p>Rejects an RDF 1.2 triple term or directional language string in the graph with an
+   * {@link IllegalStateException}: a SPARQL update can store either, the port data model can
+   * represent neither.</p>
    *
-   * @throws IllegalStateException if the graph holds an RDF 1.2 triple term
+   * @throws IllegalStateException if the graph holds an RDF 1.2 triple term or directional
+   *     language string
    */
   @Override
   public ReadableGraph snapshot(final IRI namedGraph) {
@@ -181,7 +184,7 @@ class DatasetTxRdf4j implements DatasetTx {
       }
     });
     final Model model = new LinkedHashModel(statements);
-    RDF4JConverters.requireNoTripleTerms(model);
+    RDF4JConverters.requireRDF11Terms(model);
     return RDF4JValues.toGraph(model);
   }
 
@@ -245,10 +248,12 @@ class DatasetTxRdf4j implements DatasetTx {
   /**
    * {@inheritDoc}
    *
-   * <p>Rejects an RDF 1.2 triple term in the result with an {@link IllegalStateException}: a SPARQL
-   * update can store one, the port data model cannot represent it.</p>
+   * <p>Rejects an RDF 1.2 triple term or directional language string in the result with an
+   * {@link IllegalStateException}: a SPARQL update can store either, the port data model can
+   * represent neither.</p>
    *
-   * @throws IllegalStateException if a matching triple holds an RDF 1.2 triple term
+   * @throws IllegalStateException if a matching triple holds an RDF 1.2 triple term or directional
+   *     language string
    */
   @Override
   public ReadableGraph match(final IRI namedGraph, final BlankNodeOrIRI subject, final IRI predicate,
@@ -267,7 +272,7 @@ class DatasetTxRdf4j implements DatasetTx {
       }
     });
     final Model model = new LinkedHashModel(statements);
-    RDF4JConverters.requireNoTripleTerms(model);
+    RDF4JConverters.requireRDF11Terms(model);
     return RDF4JValues.toGraph(model);
   }
 
@@ -293,10 +298,12 @@ class DatasetTxRdf4j implements DatasetTx {
   /**
    * {@inheritDoc}
    *
-   * <p>Rejects an RDF 1.2 triple term in the result with an {@link IllegalStateException}: a SPARQL
-   * update can store one, the port data model cannot represent it.</p>
+   * <p>Rejects an RDF 1.2 triple term or directional language string in the result with an
+   * {@link IllegalStateException}: a SPARQL update can store either, the port data model can
+   * represent neither.</p>
    *
-   * @throws IllegalStateException if the result holds an RDF 1.2 triple term
+   * @throws IllegalStateException if the result holds an RDF 1.2 triple term or directional
+   *     language string
    */
   @Override
   public ReadableGraph construct(final String sparql, final Map<String, RDFTerm> bindings) {
@@ -305,7 +312,7 @@ class DatasetTxRdf4j implements DatasetTx {
     final GraphQuery query = SparqlErrors
         .bound(SparqlErrors.translating(() -> connection.prepareGraphQuery(QueryLanguage.SPARQL, sparql)), bindings);
     final Model model = SparqlErrors.translating(() -> QueryResults.asModel(query.evaluate()));
-    RDF4JConverters.requireNoTripleTerms(model);
+    RDF4JConverters.requireRDF11Terms(model);
     return RDF4JValues.toGraph(model);
   }
 }

@@ -24,8 +24,8 @@ package io.kogn.rdf.dataset;
  * port whose purpose is to keep the backend out of the consumer.</p>
  *
  * <p>What the type does <em>not</em> cover: a {@code null} argument ({@link NullPointerException}),
- * an RDF 1.2 triple term in a stored graph ({@link IllegalStateException}, see
- * {@link GraphStore#snapshot}), and the use of a {@link DatasetTx} after its transaction has ended
+ * an RDF 1.2 triple term or directional language string in a stored graph
+ * ({@link IllegalStateException}, see {@link GraphStore#snapshot}), and the use of a {@link DatasetTx} after its transaction has ended
  * ({@link IllegalStateException}, see {@link DatasetTx}) are defects of the call, not failures
  * of the store, and keep their own types. In particular a retry is pointless for them.</p>
  *

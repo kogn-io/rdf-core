@@ -18,7 +18,7 @@ import io.kogn.rdf.dataset.DatasetStorageException;
  * through a foreign unchecked exception that the repository connection passes on unwrapped.
  * What makes the blanket catch safe is what the callers keep <em>out</em> of it: converting the
  * caller's terms to RDF4J values, and converting RDF4J results (including the rejection of an
- * RDF 1.2 triple term) back, both run outside, so a {@code null} argument or a defect in this
+ * RDF 1.2 term) back, both run outside, so a {@code null} argument or a defect in this
  * library is never disguised as a storage failure.</p>
  *
  * <p>Regions must not nest: a failure already translated would be wrapped a second time.</p>

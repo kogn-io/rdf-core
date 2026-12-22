@@ -68,9 +68,10 @@ public interface DatasetTx extends GraphStore, SparqlQuery, SparqlUpdate {
    * cover.</p>
    *
    * <p>Unlike the inherited {@link #snapshot(IRI) snapshot}, {@link #select select} and
-   * {@link #construct construct}, which fail on an RDF 1.2 triple term (see
-   * {@link GraphStore} and {@link SparqlQuery}), this method returns only a boolean and is
-   * unaffected by one.</p>
+   * {@link #construct construct}, which fail on an RDF 1.2 triple term or directional language
+   * string (see {@link GraphStore} and {@link SparqlQuery}), this method returns only a boolean
+   * and is unaffected by one. A directional language string is a term of its own: a pattern
+   * naming the literal with the same text and language tag does not match it.</p>
    *
    * @param namedGraph IRI identifying the named graph to search; must not be {@code null}
    * @param subject the subject to match, or {@code null} for any subject
@@ -112,8 +113,9 @@ public interface DatasetTx extends GraphStore, SparqlQuery, SparqlUpdate {
    *
    * <p>Like {@link #snapshot(IRI) snapshot}, the result is a snapshot taken when the call
    * returns: later writes in this transaction do not change it, and the caller may keep
-   * it. A matching triple whose object is an RDF 1.2 triple term, which the data model
-   * cannot represent but a SPARQL update can store, makes the call fail.</p>
+   * it. A matching triple whose object is an RDF 1.2 triple term or directional language
+   * string, which the data model cannot represent but a SPARQL update can store, makes the call
+   * fail.</p>
    *
    * @param namedGraph IRI identifying the named graph to read; must not be {@code null}
    * @param subject the subject to match, or {@code null} for any subject
@@ -125,7 +127,7 @@ public interface DatasetTx extends GraphStore, SparqlQuery, SparqlUpdate {
    *     the pattern (see {@link GraphStore})
    * @throws DatasetStorageException if the backend fails while carrying out the read
    * @throws IllegalStateException if the transaction has already ended, or a matching
-   *     triple holds an RDF 1.2 triple term
+   *     triple holds an RDF 1.2 triple term or directional language string
    */
   ReadableGraph match(IRI namedGraph, BlankNodeOrIRI subject, IRI predicate, RDFTerm object);
 }
