@@ -29,8 +29,8 @@ import io.kogn.rdf.terms.Triple;
  * RDF4J-based implementation of the RDF factory.
  *
  * <p>It checks what the {@link RDF} contract names and no more. RDF4J's further checks (an IRI it
- * cannot parse, an ill-typed literal, an invalid language tag) apply when a term is added to a
- * graph of {@link #createGraph()} or handed to a store.</p>
+ * cannot parse, an ill-typed literal, an invalid language tag, an invalid blank node identifier) apply
+ * when a term is added to a graph of {@link #createGraph()} or handed to a store.</p>
  */
 public final class RDF4JFactory implements RDF {
 

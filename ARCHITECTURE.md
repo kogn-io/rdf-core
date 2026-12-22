@@ -121,8 +121,8 @@ whichever backend produced the term. Both factories take a term of another
 implementation by value, under the same rules as their own `create*` methods, so
 code that creates terms with one factory sees the same rejections with the other.
 What is stricter on the RDF4J side is adding: `RDF4JGraph.add` and the stores
-reject an IRI RDF4J cannot parse, an ill-typed literal and an invalid language
-tag, which `SimpleGraph` accepts. The `hashCode` formulas of the terms and of
+reject an IRI RDF4J cannot parse, an ill-typed literal, an invalid language tag
+and an invalid blank node identifier, which `SimpleGraph` accepts. The `hashCode` formulas of the terms and of
 `Triple` are part of their interfaces, so implementations mix in one hash-based
 graph.
 
