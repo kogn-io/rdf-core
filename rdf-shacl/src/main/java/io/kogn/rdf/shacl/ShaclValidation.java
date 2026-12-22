@@ -41,7 +41,8 @@ import io.kogn.rdf.terms.ReadableGraph;
  * untrusted source cannot make the validator contact a server. A SPARQL query in the shapes graph,
  * such as that of a {@code sh:sparql} constraint, that holds a {@code SERVICE} call fails with
  * {@link ShaclValidationException} as soon as it is to be evaluated, {@code SERVICE SILENT}
- * included and whether or not the data would lead to the call.</p>
+ * included and whether or not the data would lead to the call. A call with an empty body, which asks
+ * the endpoint for nothing, may be dropped instead.</p>
  */
 public interface ShaclValidation {
 
