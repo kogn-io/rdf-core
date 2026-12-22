@@ -57,9 +57,12 @@ history worth keeping. Write commits that are worth reading on `main`, then.
 
 Deployment runs **exclusively through CI** (GitHub Actions), never locally:
 
-- **Snapshot** — every push to `main` deploys the current `${revision}` (a
+- **Snapshot** — a push to `main` deploys the current `${revision}` (a
   `*-SNAPSHOT`, see the root POM for the exact value) to the Maven Central
-  Portal snapshot repository.
+  Portal snapshot repository. Deploys run one at a time; a waiting one is
+  replaced by a newer push, so not every commit gets its own snapshot. If every
+  deploy fails on a checksum of the remote `maven-metadata.xml`, repair it once
+  with `gh workflow run snapshot.yml -f lax-checksums=true --ref main`.
 - **Release** — start the *Release to Maven Central* workflow by hand on `main`
   (Actions tab, or `gh workflow run release.yml -f version=X.Y.Z --ref main`);
   the version goes in without a leading `v`. It builds with `-Drevision=X.Y.Z
