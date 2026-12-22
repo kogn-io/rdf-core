@@ -38,7 +38,7 @@ import io.kogn.rdf.terms.ReadableGraph;
  * <p><strong>Terms the backend rejects.</strong> A backend may refuse a term the data model
  * accepts (see {@link io.kogn.rdf.dataset.GraphStore#add GraphStore#add}): the RDF4J backend
  * rejects an IRI it cannot parse, such as one with a space or a second {@code #}, an ill-typed
- * literal and an invalid language tag. The operations report that as an
+ * literal, an invalid language tag and an invalid blank node identifier. The operations report that as an
  * {@link IllegalArgumentException} and raise it before their first write, so a caller that
  * catches it inside the transaction and commits still finds the dataset as it was (apart from
  * the binding of the content graph on first use): {@link #replaceDraft} hands the new triples
