@@ -15,7 +15,8 @@ import org.eclipse.rdf4j.query.algebra.evaluation.federation.FederatedServiceRes
  * network connection.
  *
  * <p>The first refusal is remembered, for the validator to ask once the run is over: whatever RDF4J
- * makes of the exception on its way out, a run that called a service yields no report.</p>
+ * makes of the exception on its way out, the run yields no report and its failure names the
+ * endpoint.</p>
  */
 final class RefusingServiceResolver implements FederatedServiceResolver {
 

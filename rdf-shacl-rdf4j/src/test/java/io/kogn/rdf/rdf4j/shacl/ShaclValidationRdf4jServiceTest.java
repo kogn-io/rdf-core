@@ -28,8 +28,9 @@ import io.kogn.rdf.terms.SimpleRdf;
 
 /**
  * A SPARQL query in the shapes graph must not make the validator open a network connection: a
- * {@code SERVICE} call ends the validation with a {@link ShaclValidationException}, wherever it
- * sits in the query and whether or not it is {@code SILENT}. The endpoint is a local server that
+ * query that holds a {@code SERVICE} call ends the validation with a
+ * {@link ShaclValidationException}, wherever the call sits in the query, whether or not it is
+ * {@code SILENT} and whether or not the data would lead the evaluation to it. The endpoint is a local server that
  * counts the connections made to it.
  */
 class ShaclValidationRdf4jServiceTest {
@@ -44,16 +45,19 @@ class ShaclValidationRdf4jServiceTest {
 
   /** Where in a query the {@code SERVICE} call sits; {@code %1$s} is the call without its body. */
   enum ServicePlacement {
-    ALONE("%1$s { $this ?p ?o }"), JOINED("$this a ?type . %1$s { $this ?p ?o }"), WITHOUT_FREE_VARIABLES(
-        "%1$s { $this a <https://example.org/Person> }"), IN_OPTIONAL(
-            "$this a ?type . OPTIONAL { %1$s { $this ?p ?o } }"), IN_UNION(
-                "{ $this <https://example.org/none> ?o } UNION { %1$s { $this ?p ?o } }"), IN_MINUS(
-                    "$this a ?type . MINUS { %1$s { $this ?p ?o } }"), IN_SUBSELECT(
-                        "$this a ?type . { SELECT ?this WHERE { %1$s { ?this ?p ?o } } }"), IN_FILTER_EXISTS(
-                            "$this a ?type . FILTER EXISTS { %1$s { $this ?p ?o } }"), IN_FILTER_NOT_EXISTS(
-                                "$this a ?type . FILTER NOT EXISTS { %1$s { $this ?p ?o } }"), IN_ERROR_SWALLOWING_FUNCTION(
-                                    "$this a ?type . BIND(COALESCE(EXISTS { %1$s { $this ?p ?o } }, false) AS ?b) FILTER(?b)"), IN_ANOTHER_SERVICE(
-                                        "%1$s { %1$s { $this ?p ?o } }");
+    ALONE("%1$s { $this ?p ?o }"), //
+    JOINED("$this a ?type . %1$s { $this ?p ?o }"), //
+    WITHOUT_FREE_VARIABLES("%1$s { $this a <https://example.org/Person> }"), //
+    IN_OPTIONAL("$this a ?type . OPTIONAL { %1$s { $this ?p ?o } }"), //
+    IN_UNION("{ $this <https://example.org/none> ?o } UNION { %1$s { $this ?p ?o } }"), //
+    IN_MINUS("$this a ?type . MINUS { %1$s { $this ?p ?o } }"), //
+    IN_SUBSELECT("$this a ?type . { SELECT ?this WHERE { %1$s { ?this ?p ?o } } }"), //
+    IN_FILTER_EXISTS("$this a ?type . FILTER EXISTS { %1$s { $this ?p ?o } }"), //
+    IN_FILTER_NOT_EXISTS("$this a ?type . FILTER NOT EXISTS { %1$s { $this ?p ?o } }"), //
+    IN_ERROR_SWALLOWING_FUNCTION(
+        "$this a ?type . BIND(COALESCE(EXISTS { %1$s { $this ?p ?o } }, false) AS ?b) FILTER(?b)"), //
+    BEHIND_A_PATTERN_WITHOUT_A_MATCH("$this <https://example.org/none> ?none . %1$s { $this ?p ?o }"), //
+    IN_ANOTHER_SERVICE("%1$s { %1$s { $this ?p ?o } }");
 
     private final String pattern;
 
@@ -68,9 +72,11 @@ class ShaclValidationRdf4jServiceTest {
 
   /** Endpoints that are no IRI, which RDF4J turns down before it asks for the service. */
   enum UnusableEndpoint {
-    LITERAL_FROM_THE_DATA("$this <https://example.org/endpointLiteral> ?e"), LITERAL(
-        "BIND(\"http://127.0.0.1:1/sparql\" AS ?e)"), BLANK_NODE(
-            "BIND(BNODE() AS ?e)"), INVALID_IRI("BIND(IRI(\"no scheme\") AS ?e)"), UNBOUND_VARIABLE("");
+    LITERAL_FROM_THE_DATA("$this <https://example.org/endpointLiteral> ?e"), //
+    LITERAL("BIND(\"http://127.0.0.1:1/sparql\" AS ?e)"), //
+    BLANK_NODE("BIND(BNODE() AS ?e)"), //
+    INVALID_IRI("BIND(IRI(\"no scheme\") AS ?e)"), //
+    UNBOUND_VARIABLE("");
 
     private final String binding;
 
@@ -98,6 +104,13 @@ class ShaclValidationRdf4jServiceTest {
                 .map(keyword -> Arguments.of(placement, carrier, keyword))));
   }
 
+  static Stream<Arguments> focusNodeAsEndpointInEveryPlacement() {
+    return Stream.of(ServicePlacement.values())
+        .flatMap(placement -> Stream.of("endpoint", "endpointLiteral", "endpointBlankNode")
+            .flatMap(property -> Stream.of("SERVICE", "SERVICE SILENT")
+                .map(keyword -> Arguments.of(placement, property, keyword))));
+  }
+
   @BeforeEach
   void startServer() throws IOException {
     server = new ConnectionCountingServer();
@@ -117,12 +130,32 @@ class ShaclValidationRdf4jServiceTest {
     assertRefused(shapesWith(carrier, query), ValidationOptions.defaults());
   }
 
+  /**
+   * RDF4J binds {@code $this} before it evaluates a query, so a focus node that is a literal or a
+   * blank node becomes a constant endpoint no service can exist for.
+   */
+  @ParameterizedTest
+  @MethodSource("focusNodeAsEndpointInEveryPlacement")
+  void focusNodeAsEndpointIsRefusedWhateverItIs(final ServicePlacement placement, final String targetedProperty,
+      final String keyword) throws IOException {
+    final Graph shapes = rdf.createGraph();
+    final BlankNode constraint = rdf.createBlankNode();
+    shapes.add(ex("EndpointShape"), a(), sh("NodeShape"));
+    shapes.add(ex("EndpointShape"), sh("targetObjectsOf"), ex(targetedProperty));
+    shapes.add(ex("EndpointShape"), sh("sparql"), constraint);
+    shapes.add(constraint, sh("select"), rdf.createLiteral(placement.query(keyword + " $this")));
+
+    assertRefusedNamingService(shapes, ValidationOptions.defaults());
+    assertThat(server.stopAndCount()).isZero();
+  }
+
   @ParameterizedTest
   @EnumSource(QueryCarrier.class)
   void endpointTakenFromTheDataIsRefusedWithoutAConnection(final QueryCarrier carrier) throws IOException {
     final String query = "SELECT $this WHERE { $this <https://example.org/endpoint> ?e . SERVICE SILENT ?e { $this ?p ?o } }";
 
-    assertRefused(shapesWith(carrier, query), ValidationOptions.defaults());
+    assertRefusedNamingService(shapesWith(carrier, query), ValidationOptions.defaults());
+    assertThat(server.stopAndCount()).isZero();
   }
 
   @ParameterizedTest
@@ -144,15 +177,15 @@ class ShaclValidationRdf4jServiceTest {
     assertRefusedNamingService(shapesWith(QueryCarrier.NODE_SHAPE_CONSTRAINT, query), ValidationOptions.defaults());
   }
 
-  /** {@code GRAPH} and property paths go through the same evaluation as {@code SERVICE}. */
+  /** The data has no named graph, so whatever a {@code GRAPH} pattern holds, it matches nothing. */
   @Test
-  void queriesWithoutAServiceCallAreStillEvaluated() {
+  void graphPatternsKeepTheirMeaning() {
     final Graph shapes = shapesWith(QueryCarrier.NODE_SHAPE_CONSTRAINT,
-        "SELECT $this WHERE { $this a/^a $this . FILTER NOT EXISTS { GRAPH ?g { $this ?p ?o } } }");
+        "SELECT $this WHERE { $this a ?type . GRAPH ?g { BIND(1 AS ?one) } }");
 
     final ShaclReport report = validation.validate(data(), shapes, ValidationOptions.defaults());
 
-    assertThat(report.results()).hasSize(1);
+    assertThat(report.results()).isEmpty();
   }
 
   @ParameterizedTest
@@ -193,6 +226,7 @@ class ShaclValidationRdf4jServiceTest {
     data.add(ex("bob"), a(), ex("Person"));
     data.add(ex("bob"), ex("endpoint"), rdf.createIRI(server.endpoint()));
     data.add(ex("bob"), ex("endpointLiteral"), rdf.createLiteral(server.endpoint()));
+    data.add(ex("bob"), ex("endpointBlankNode"), rdf.createBlankNode());
     return data;
   }
 

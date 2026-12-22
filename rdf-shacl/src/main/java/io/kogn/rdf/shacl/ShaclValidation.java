@@ -39,8 +39,9 @@ import io.kogn.rdf.terms.ReadableGraph;
  *
  * <p>Validation reads the two graphs it is given and nothing else, so a shapes graph from an
  * untrusted source cannot make the validator contact a server. A SPARQL query in the shapes graph,
- * such as that of a {@code sh:sparql} constraint, whose evaluation calls {@code SERVICE} fails with
- * {@link ShaclValidationException}, {@code SERVICE SILENT} included.</p>
+ * such as that of a {@code sh:sparql} constraint, that holds a {@code SERVICE} call fails with
+ * {@link ShaclValidationException} as soon as it is to be evaluated, {@code SERVICE SILENT}
+ * included and whether or not the data would lead to the call.</p>
  */
 public interface ShaclValidation {
 
@@ -64,7 +65,9 @@ public interface ShaclValidation {
    *     the validation itself: a caller sees one exception type either way. It also covers
    *     running out of stack on a valid shapes graph whose lists are too long or whose shapes,
    *     paths or SPARQL queries are nested too deep for the backend: a {@link StackOverflowError} is wrapped too.
-   *     Any other {@link Error}, such as an {@link OutOfMemoryError}, reaches the caller as it is.
+   *     An implementation translates no other {@link Error}, such as an {@link OutOfMemoryError}.
+   *     It reaches the caller as it is, unless the backend has already wrapped it in an exception
+   *     of its own; then it is found in the cause chain of the {@link ShaclValidationException}.
    */
   ShaclReport validate(ReadableGraph data, ReadableGraph shapes, ValidationOptions options);
 }

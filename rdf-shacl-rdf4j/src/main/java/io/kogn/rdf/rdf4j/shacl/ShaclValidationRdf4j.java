@@ -183,13 +183,14 @@ import io.kogn.rdf.terms.SimpleRdf;
  *
  * <h2>{@code SERVICE} is refused</h2>
  *
- * <p>Validation opens no network connection. A SPARQL query in the shapes graph — of a
- * {@code sh:sparql} constraint or a {@code sh:SPARQLTarget} — that calls {@code SERVICE} ends the
- * run with a {@link ShaclValidationException} naming the endpoint, whatever the endpoint is: an
- * IRI, a value that is none, or an unbound variable. That includes
+ * <p>Validation opens no network connection. If a SPARQL query in the shapes graph — of a
+ * {@code sh:sparql} constraint or a {@code sh:SPARQLTarget} — holds a {@code SERVICE} call, the run
+ * ends with a {@link ShaclValidationException} naming the endpoint, or its variable, as soon as the
+ * query is to be evaluated. It does not matter where in the query the call sits, what the endpoint
+ * is, or whether the data would lead the evaluation to the call. That includes
  * {@code SERVICE SILENT}: SPARQL would carry on as if the call had matched, and the report would
- * rest on an answer nobody gave. A call is refused when the evaluation reaches it; a query with
- * no node to check makes none.</p>
+ * rest on an answer nobody gave. The query of a constraint without a focus node is not evaluated,
+ * so it is not refused either.</p>
  *
  * <h2>Long lists and deep nesting are limited by the stack</h2>
  *
@@ -306,9 +307,7 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
       if (isStackOverflow(e)) {
         throw outOfStack(e);
       }
-      // An expression such as COALESCE can swallow a refusal and leave a variable unbound, which
-      // RDF4J trips over later on; that failure is a consequence of the call as well.
-      if (e instanceof RuntimeException || e instanceof AssertionError) {
+      if (e instanceof RuntimeException) {
         rejectServiceCalls(services, e);
       }
       // ShaclUnsupportedException extends UnsupportedOperationException, not RDF4JException,
@@ -342,8 +341,8 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
   }
 
   /**
-   * Fails a run that made a {@code SERVICE} call, whether the refusal ended it in {@code failure} or
-   * was swallowed and left a report that must not be handed out.
+   * Fails a run in which a {@code SERVICE} call was refused, whether the refusal ended it in
+   * {@code failure} or left a report that must not be handed out.
    */
   private static void rejectServiceCalls(RefusingServiceResolver services, Throwable failure) {
     services.refusedEndpoint().ifPresent(endpoint -> {

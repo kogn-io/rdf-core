@@ -511,9 +511,11 @@ Settled semantics worth knowing before consuming it:
   complete. The price is memory: a run over badly broken data holds every result
   at once.
 - **Validation opens no network connection.** A shapes graph may come from an
-  untrusted source, so a SPARQL query in it that calls `SERVICE` ends the run with
-  `ShaclValidationException`. `SERVICE SILENT` does too: RDF4J would swallow the
-  refusal and report on an answer nobody gave.
+  untrusted source, so a SPARQL query in it that holds a `SERVICE` call ends the run
+  with `ShaclValidationException` before any part of the query is evaluated. The
+  query is refused as a whole, whether or not the data would lead to the call:
+  under `SERVICE SILENT` or in an expression such as `COALESCE`, RDF4J would
+  swallow the refusal of the single call and report on an answer nobody gave.
 - **A run that yields no report at all fails with the port's neutral
   `ShaclValidationException`** — an unparsable shapes graph, a construct the
   backend does not support, a term it rejects. A malformed RDF list or a cyclic
@@ -521,11 +523,12 @@ Settled semantics worth knowing before consuming it:
   RDF4J sees it, since RDF4J would exhaust the heap or the stack on it (an IRI is
   always a predicate path, so `ex:p sh:inversePath ex:p` is no cycle). Valid
   shapes can still be too long or nested too deep for the stack RDF4J recurses on;
-  that `StackOverflowError` is translated as well, while any other `Error` passes
-  through. The exception is the
-  counterpart to the dataset ports' `ConcurrencyConflictException`: the caller
-  handles a broken input without naming a backend exception type, with the
-  backend's own signal kept as `cause`. A *non-conforming* data graph is not
+  that `StackOverflowError` is translated as well. The adapter translates no other
+  `Error`, but RDF4J may wrap one, an `OutOfMemoryError` for instance, in an
+  exception of its own, which then arrives translated with the `Error` in its cause
+  chain. The exception is the counterpart to the dataset ports'
+  `ConcurrencyConflictException`: the caller handles a broken input without naming
+  a backend exception type, with the backend's own signal kept as `cause`. A *non-conforming* data graph is not
   this — that is a normal run reporting `conforms() == false`.
 
 `rdf-shacl-rdf4j` wraps RDF4J's `ShaclValidator` and loads both graphs into
