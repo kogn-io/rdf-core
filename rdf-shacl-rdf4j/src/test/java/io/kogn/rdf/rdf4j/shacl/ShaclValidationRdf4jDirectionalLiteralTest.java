@@ -20,7 +20,8 @@ import io.kogn.rdf.terms.SimpleIRI;
 
 /**
  * A foreign literal with the RDF 1.2 datatype {@code rdf:dirLangString} and a language tag is
- * rejected in either graph, not validated as the literal without its direction.
+ * rejected in either graph, not validated as the literal without its direction. So is one a query in
+ * the shapes graph computes for the report.
  */
 class ShaclValidationRdf4jDirectionalLiteralTest {
 
@@ -72,5 +73,34 @@ class ShaclValidationRdf4jDirectionalLiteralTest {
         .hasMessageContaining("shapes graph")
         .hasMessageContaining("directional language string")
         .hasCauseInstanceOf(IllegalArgumentException.class);
+  }
+
+  /** The input graphs hold no directional literal, but a query in the shapes graph can compute one. */
+  @Test
+  void directionalFocusNodeComputedByAQueryIsRejected() {
+    Graph shapes = TurtleGraphs.graph("""
+        ex:S sh:nodeKind sh:IRI ; sh:target [ a sh:SPARQLTarget ;
+          sh:select "SELECT ?this WHERE { ?s ?p ?o BIND(STRLANGDIR('x', 'en', 'ltr') AS ?this) }" ] .
+        """);
+
+    assertDirectionalLiteralIsRejected(shapes);
+  }
+
+  @Test
+  void directionalMessageComputedByAQueryIsRejected() {
+    Graph shapes = TurtleGraphs.graph("""
+        ex:S sh:targetClass ex:Person ; sh:sparql [
+          sh:select "SELECT $this ?message WHERE { $this ?p ?o BIND(STRLANGDIR('x', 'en', 'ltr') AS ?message) }" ] .
+        """);
+
+    assertDirectionalLiteralIsRejected(shapes);
+  }
+
+  private void assertDirectionalLiteralIsRejected(Graph shapes) {
+    Graph data = TurtleGraphs.graph("ex:bob a ex:Person .");
+
+    assertThatThrownBy(() -> validation.validate(data, shapes, ValidationOptions.defaults()))
+        .isInstanceOf(ShaclValidationException.class)
+        .hasMessageContaining("directional language string");
   }
 }
