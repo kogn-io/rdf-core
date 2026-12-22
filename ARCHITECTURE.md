@@ -515,7 +515,8 @@ Settled semantics worth knowing before consuming it:
   with `ShaclValidationException` before any part of the query is evaluated. The
   query is refused as a whole, whether or not the data would lead to the call:
   under `SERVICE SILENT` or in an expression such as `COALESCE`, RDF4J would
-  swallow the refusal of the single call and report on an answer nobody gave.
+  swallow the refusal of the single call and report on an answer nobody gave. Only
+  a call with an empty body (`SERVICE <e> {}`) passes: RDF4J's parser drops it.
 - **A run that yields no report at all fails with the port's neutral
   `ShaclValidationException`** — an unparsable shapes graph, a construct the
   backend does not support, a term it rejects. A malformed RDF list or a cyclic

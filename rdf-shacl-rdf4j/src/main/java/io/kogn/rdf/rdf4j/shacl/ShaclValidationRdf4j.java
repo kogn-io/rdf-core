@@ -190,7 +190,8 @@ import io.kogn.rdf.terms.SimpleRdf;
  * is, or whether the data would lead the evaluation to the call. That includes
  * {@code SERVICE SILENT}: SPARQL would carry on as if the call had matched, and the report would
  * rest on an answer nobody gave. The query of a constraint without a focus node is not evaluated,
- * so it is not refused either.</p>
+ * so it is not refused either. Nor is a call with an empty body ({@code SERVICE <e> {}}): RDF4J's
+ * parser drops it, so nothing is left to call or to refuse.</p>
  *
  * <h2>Long lists and deep nesting are limited by the stack</h2>
  *
