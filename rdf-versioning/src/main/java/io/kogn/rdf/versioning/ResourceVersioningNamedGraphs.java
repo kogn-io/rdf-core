@@ -83,9 +83,11 @@ public final class ResourceVersioningNamedGraphs implements ResourceVersioning {
    * operation (see {@link #bindContentGraph(DatasetTx)}).</p>
    *
    * @param contentGraph the caller's content graph, the draft view; must not be
-   *     {@code null} and must not be one of {@link VersioningGraphs#ALL}
+   *     {@code null} and its IRI must not start with {@link VersioningGraphs#PREFIX}, the
+   *     namespace reserved for the graphs of the library
    * @throws NullPointerException if {@code contentGraph} is {@code null}
-   * @throws IllegalArgumentException if {@code contentGraph} is a graph of the library
+   * @throws IllegalArgumentException if the IRI of {@code contentGraph} starts with
+   *     {@link VersioningGraphs#PREFIX}
    */
   public ResourceVersioningNamedGraphs(final IRI contentGraph) {
     this(contentGraph, new ContentAddressedIRIGeneratorSexpr(), Clock.systemUTC());
@@ -99,20 +101,22 @@ public final class ResourceVersioningNamedGraphs implements ResourceVersioning {
    * same procedure: the CIDs of its versions are compared with each other.</p>
    *
    * @param contentGraph the caller's content graph, the draft view; must not be
-   *     {@code null} and must not be one of {@link VersioningGraphs#ALL}
+   *     {@code null} and its IRI must not start with {@link VersioningGraphs#PREFIX}, the
+   *     namespace reserved for the graphs of the library
    * @param generator derives the CID of a draft; must not be {@code null}
    * @param clock the source of {@code dcterms:created}; must not be {@code null}
    * @throws NullPointerException if an argument is {@code null}
-   * @throws IllegalArgumentException if {@code contentGraph} is a graph of the library
+   * @throws IllegalArgumentException if the IRI of {@code contentGraph} starts with
+   *     {@link VersioningGraphs#PREFIX}
    */
   public ResourceVersioningNamedGraphs(final IRI contentGraph, final ContentAddressedIRIGenerator generator,
       final Clock clock) {
     Objects.requireNonNull(contentGraph, "contentGraph");
     this.generator = Objects.requireNonNull(generator, "generator");
     this.clock = Objects.requireNonNull(clock, "clock");
-    if (VersioningGraphs.ALL.contains(contentGraph)) {
-      throw new IllegalArgumentException(
-          "content graph must not be a graph of the library: " + contentGraph.ntriplesString());
+    if (contentGraph.getIRIString().startsWith(VersioningGraphs.PREFIX)) {
+      throw new IllegalArgumentException("content graph must not be under " + VersioningGraphs.PREFIX
+          + ", which is reserved for the graphs of the library: " + contentGraph.ntriplesString());
     }
     this.contentGraph = contentGraph;
   }

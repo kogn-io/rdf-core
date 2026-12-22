@@ -17,10 +17,15 @@ import io.kogn.rdf.terms.SimpleIRI;
  * in SPARQL ({@code FROM} / {@code GRAPH}) to choose the state they read. The IRIs carry
  * no version segment: the layout grows by adding graphs beside these, never by changing
  * them.</p>
+ *
+ * <p>The namespace {@link #PREFIX} is reserved: every graph of the library, those a later
+ * version adds included, has an IRI under it. Callers create no graphs of their own there.
+ * {@link ResourceVersioningNamedGraphs} accepts no content graph under it; any other write
+ * to such a graph is not checked.</p>
  */
 public interface VersioningGraphs {
 
-  /** The prefix every graph IRI of the library starts with: {@value} */
+  /** The prefix every graph IRI of the library starts with, reserved for the library: {@value} */
   String PREFIX = "https://w3id.org/kognio/rdf/versioning/graph/";
 
   /**

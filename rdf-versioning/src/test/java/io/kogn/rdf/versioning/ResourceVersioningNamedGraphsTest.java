@@ -151,6 +151,25 @@ class ResourceVersioningNamedGraphsTest {
   }
 
   @Test
+  void anUnusedIRIUnderTheGraphPrefixIsNoContentGraph() {
+    for (final String name : List.of("", "tags", "content/a", "published#x")) {
+      final IRI reserved = new SimpleIRI(VersioningGraphs.PREFIX + name);
+      assertThatThrownBy(() -> new ResourceVersioningNamedGraphs(reserved)).isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining(reserved.getIRIString())
+          .hasMessageContaining(VersioningGraphs.PREFIX);
+    }
+  }
+
+  @Test
+  void anIRIThatOnlyResemblesTheGraphPrefixIsAContentGraph() {
+    for (final String text : List.of("https://w3id.org/kognio/rdf/versioning/graph",
+        "https://w3id.org/kognio/rdf/versioning/graphs/a", "http://w3id.org/kognio/rdf/versioning/graph/a")) {
+      final IRI graph = new SimpleIRI(text);
+      assertThat(new ResourceVersioningNamedGraphs(graph).contentGraph()).isEqualTo(graph);
+    }
+  }
+
+  @Test
   void nullIsRejected() {
     assertThatThrownBy(() -> new ResourceVersioningNamedGraphs(null)).isInstanceOf(NullPointerException.class);
     final ResourceVersioning versioning = new ResourceVersioningNamedGraphs(CONTENT);
