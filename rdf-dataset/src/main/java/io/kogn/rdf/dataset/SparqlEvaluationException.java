@@ -24,8 +24,9 @@ package io.kogn.rdf.dataset;
  *
  * <p>Whether a retry can succeed depends on what failed, which the type alone does not say:
  * an unreachable endpoint may come back, a {@code CREATE GRAPH} for an existing graph will
- * fail again, and so will an update that names content the store refuses, unless that content
- * came from a loaded document or from the store and has changed since. Inspect the
+ * fail again, and so will an update that would store content the store refuses, unless that
+ * content came from outside the update (a loaded document, a {@code SERVICE} endpoint, the
+ * store) and has changed since. Inspect the
  * message, or the cause, before retrying. An update that fails this
  * way outside a transaction may have applied part of its operations if the backend does not
  * execute updates atomically (see {@link SparqlUpdate#update(String)}); inside
