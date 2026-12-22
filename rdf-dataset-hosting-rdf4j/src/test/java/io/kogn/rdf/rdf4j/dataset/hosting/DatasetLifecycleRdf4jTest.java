@@ -36,10 +36,12 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
+import org.eclipse.rdf4j.common.concurrent.locks.Lock;
 import org.eclipse.rdf4j.repository.Repository;
 import org.eclipse.rdf4j.repository.RepositoryException;
 import org.eclipse.rdf4j.repository.RepositoryLockedException;
 import org.eclipse.rdf4j.sail.SailLockedException;
+import org.eclipse.rdf4j.sail.helpers.DirectoryLockManager;
 import org.eclipse.rdf4j.sail.memory.MemoryStore;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -1698,20 +1700,22 @@ class DatasetLifecycleRdf4jTest {
     }
 
     @Test
-    @DisplayName("a creation is rolled back even if its store could not be shut down, and leaves no trace in the lifecycle")
-    void rollback_storeStillOpen_removesTheStorage() {
-      final AtomicReference<Repository> stillOpen = new AtomicReference<>();
+    @DisplayName("a creation is rolled back even if its store stays locked, and leaves no trace in the lifecycle")
+    void rollback_storeStillLocked_removesTheStorage() {
+      final AtomicReference<Lock> stillHeld = new AtomicReference<>();
       final DatasetLifecycleRdf4j lc = seeding(new DatasetStorage(root), graphStore -> {
         throw new IllegalArgumentException("seeding failed");
       }, repository -> {
-        stillOpen.set(repository);
+        // a teardown that fails before the store lets go of its lock, without a live store writing on
+        DatasetLifecycleRdf4j.shutDownIfInitialized(repository);
+        stillHeld.set(new DirectoryLockManager(directory.toFile()).tryLock());
         throw new RepositoryException("simulated teardown failure");
       });
 
       assertThatThrownBy(() -> lc.acquire(id)).isInstanceOf(IllegalArgumentException.class);
 
       assertThat(root).isEmptyDirectory();
-      assertThatCode(() -> stillOpen.get().shutDown()).doesNotThrowAnyException();
+      stillHeld.get().release();
       final DatasetLifecycleRdf4j other = seeding();
       other.acquire(id).close();
       assertThat(lc.list()).containsExactly(id);
