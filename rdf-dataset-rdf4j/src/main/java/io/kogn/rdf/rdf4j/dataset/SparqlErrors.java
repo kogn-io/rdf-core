@@ -7,8 +7,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
 
+import org.eclipse.rdf4j.query.BooleanQuery;
+import org.eclipse.rdf4j.query.GraphQuery;
 import org.eclipse.rdf4j.query.MalformedQueryException;
 import org.eclipse.rdf4j.query.Operation;
+import org.eclipse.rdf4j.query.Query;
+import org.eclipse.rdf4j.query.QueryLanguage;
+import org.eclipse.rdf4j.query.TupleQuery;
+import org.eclipse.rdf4j.repository.RepositoryConnection;
 
 import io.kogn.rdf.dataset.MalformedSparqlException;
 import io.kogn.rdf.dataset.SparqlEvaluationException;
@@ -19,8 +25,11 @@ import io.kogn.rdf.terms.RDFTerm;
  * Translates RDF4J SPARQL failures into the neutral dataset-port exceptions, and applies
  * pre-bound variables to a prepared operation.
  *
- * <p>A SPARQL call can fail at two stages. Preparation ({@code prepareTupleQuery} and friends)
- * throws RDF4J's {@link MalformedQueryException} for a string that does not parse. Evaluation —
+ * <p>A SPARQL call can fail at two stages, once {@link Connections} has opened its connection.
+ * Preparation ({@code prepareTupleQuery} and friends) throws RDF4J's
+ * {@link MalformedQueryException} for a string that does not parse, and an
+ * {@link IllegalArgumentException} for a query that parses but has another form than the method
+ * prepares, such as an {@code ASK} handed to {@code select}. Evaluation —
  * {@code evaluate()}/{@code execute()}, and reading the result afterwards — throws
  * {@code QueryEvaluationException} or {@code UpdateExecutionException} for a well-formed
  * operation the backend could not carry out, such as a {@code SERVICE} clause against an
@@ -28,7 +37,9 @@ import io.kogn.rdf.terms.RDFTerm;
  * ports, so every RDF4J call of a SPARQL operation is routed through
  * {@link #translating(Supplier)} (or {@link #executing(Runnable)} for an update), which rethrows
  * a parse failure as the neutral {@link MalformedSparqlException} and every other failure as the
- * neutral {@link SparqlEvaluationException}, with the original kept as cause.</p>
+ * neutral {@link SparqlEvaluationException}, with the original kept as cause. A query of the wrong
+ * form is a defect of the call: {@link #preparedSelect}, {@link #preparedConstruct} and
+ * {@link #preparedAsk} report it as an {@link IllegalArgumentException}.</p>
  *
  * <p>The catch is {@link RuntimeException}, not RDF4J's own {@code RDF4JException}, for the same
  * reason {@code DatasetExportRdf4j} catches broadly: a sail — an inferencer, a federation — may
@@ -81,10 +92,82 @@ final class SparqlErrors {
   static <T> T translating(final Supplier<T> backendCall) {
     try {
       return backendCall.get();
-    } catch (final MalformedQueryException e) {
-      throw new MalformedSparqlException(e.getMessage(), e);
     } catch (final RuntimeException e) {
-      throw new SparqlEvaluationException(e.getMessage(), e);
+      throw neutral(e);
+    }
+  }
+
+  private static RuntimeException neutral(final RuntimeException failure) {
+    return failure instanceof MalformedQueryException
+        ? new MalformedSparqlException(failure.getMessage(), failure)
+        : new SparqlEvaluationException(failure.getMessage(), failure);
+  }
+
+  /**
+   * Prepares a {@code SELECT} query.
+   *
+   * @param connection the connection to prepare it on
+   * @param sparql the caller's query string
+   * @return the prepared query
+   * @throws IllegalArgumentException if {@code sparql} is a query of another form
+   * @throws MalformedSparqlException if RDF4J rejects the string as malformed
+   * @throws SparqlEvaluationException if the preparation fails in any other way
+   */
+  static TupleQuery preparedSelect(final RepositoryConnection connection, final String sparql) {
+    return prepared("SELECT", TupleQuery.class, connection, sparql,
+        () -> connection.prepareTupleQuery(QueryLanguage.SPARQL, sparql));
+  }
+
+  /**
+   * Prepares a {@code CONSTRUCT} query, failing like
+   * {@link #preparedSelect(RepositoryConnection, String)}. A {@code DESCRIBE} passes as well: to
+   * RDF4J both are graph queries.
+   *
+   * @param connection the connection to prepare it on
+   * @param sparql the caller's query string
+   * @return the prepared query
+   */
+  static GraphQuery preparedConstruct(final RepositoryConnection connection, final String sparql) {
+    return prepared("CONSTRUCT", GraphQuery.class, connection, sparql,
+        () -> connection.prepareGraphQuery(QueryLanguage.SPARQL, sparql));
+  }
+
+  /**
+   * Prepares an {@code ASK} query, failing like
+   * {@link #preparedSelect(RepositoryConnection, String)}.
+   *
+   * @param connection the connection to prepare it on
+   * @param sparql the caller's query string
+   * @return the prepared query
+   */
+  static BooleanQuery preparedAsk(final RepositoryConnection connection, final String sparql) {
+    return prepared("ASK", BooleanQuery.class, connection, sparql,
+        () -> connection.prepareBooleanQuery(QueryLanguage.SPARQL, sparql));
+  }
+
+  private static <Q extends Query> Q prepared(final String form, final Class<Q> type,
+      final RepositoryConnection connection, final String sparql, final Supplier<Q> preparation) {
+    try {
+      return preparation.get();
+    } catch (final RuntimeException e) {
+      if (e instanceof IllegalArgumentException && isOfAnotherForm(type, connection, sparql)) {
+        throw new IllegalArgumentException("the SPARQL string is a query of another form than " + form, e);
+      }
+      throw neutral(e);
+    }
+  }
+
+  /**
+   * Whether the string is a valid query, but not of the given type. Asked only after a preparation
+   * for that type failed: RDF4J reports the wrong form as a bare {@link IllegalArgumentException},
+   * which a sail may also throw for reasons of its own.
+   */
+  private static boolean isOfAnotherForm(final Class<? extends Query> type, final RepositoryConnection connection,
+      final String sparql) {
+    try {
+      return !type.isInstance(connection.prepareQuery(QueryLanguage.SPARQL, sparql));
+    } catch (final RuntimeException e) {
+      return false;
     }
   }
 

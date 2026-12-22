@@ -4,8 +4,8 @@
 package io.kogn.rdf.dataset;
 
 /**
- * Signals that the store failed while carrying out a graph operation, committing a transaction or
- * being opened.
+ * Signals that the store failed while carrying out a graph operation, committing a transaction, or
+ * being opened or closed for an operation of any port.
  *
  * <p>Thrown by the graph operations of {@link GraphStore} — and therefore of {@link DatasetTx},
  * which inherits them — and by {@link DatasetTx#contains}, when the backend could not do its
@@ -14,13 +14,18 @@ package io.kogn.rdf.dataset;
  * the commit fails for any reason other than a lost race, which is reported as the more
  * specific {@link ConcurrencyConflictException}.</p>
  *
+ * <p>{@link SparqlQuery}, {@link SparqlUpdate} and {@link DatasetExport} throw it as well when the
+ * store cannot be opened for the call; what fails after that is a
+ * {@link SparqlEvaluationException} or an {@link RdfExportException}. Every port also reports with
+ * this type that an operation succeeded and only closing the store's connection failed after it.
+ * The message says so; a write has been applied then, and repeating it would apply it twice.</p>
+ *
  * <p>A port that opens stores, rather than working with one it was handed, may report a store
  * that cannot be opened with this type or with a more specific subtype of its own.</p>
  *
- * <p>This is the neutral, backend-independent form of a storage failure, the counterpart of
- * {@link SparqlEvaluationException} for the graph operations. Implementations translate their
- * backend's failure signal into it and keep the original as {@linkplain Throwable#getCause()
- * cause}, so a caller can handle a failing store without importing a backend type through a
+ * <p>This is the neutral, backend-independent form of a storage failure. Implementations
+ * translate their backend's failure signal into it and keep the original as
+ * {@linkplain Throwable#getCause() cause}, so a caller can handle a failing store without importing a backend type through a
  * port whose purpose is to keep the backend out of the consumer.</p>
  *
  * <p>What the type does <em>not</em> cover: a {@code null} argument ({@link NullPointerException}),
@@ -31,7 +36,8 @@ package io.kogn.rdf.dataset;
  *
  * <p>Whether a retry of a storage failure can succeed depends on what failed, which the type
  * alone does not say; inspect the message or the cause. A failed {@link GraphStore#add} or
- * {@link GraphStore#remove} outside a transaction is rolled back; inside
+ * {@link GraphStore#remove} outside a transaction is rolled back, unless only the closing after
+ * it failed; inside
  * {@link DatasetTransactor#inTransaction} the exception rolls the whole unit of work back like
  * any other.</p>
  */

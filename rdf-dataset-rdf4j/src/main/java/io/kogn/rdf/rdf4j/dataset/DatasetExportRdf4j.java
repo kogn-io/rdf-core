@@ -96,24 +96,28 @@ public class DatasetExportRdf4j implements DatasetExport {
    * @param format the neutral format to serialize in
    * @param contexts the named graphs to export; empty means the entire repository, following
    *     RDF4J's own vararg-context convention
-   * @throws RdfExportException if the writer cannot write to {@code out}, the repository is not
-   *     initialized (see {@link Connections}), or the connection fails while reading the
-   *     statements to export
+   * @throws RdfExportException if the writer cannot write to {@code out}, or the connection fails
+   *     while reading the statements to export
+   * @throws io.kogn.rdf.dataset.DatasetStorageException if the connection cannot be opened, or
+   *     closed after a complete export (see {@link Connections})
    */
   private void writeTo(final OutputStream out, final RdfFormat format, final Resource... contexts) {
-    try (RepositoryConnection conn = Connections.open(repository)) {
-      conn.export(Rio.createWriter(toRDF4JFormat(format), out), contexts);
-    } catch (final RuntimeException e) {
-      // RDFHandlerException is where Rio wraps the sink's IOException; RepositoryException can
-      // surface if the connection itself fails while reading; UnsupportedRDFormatException
-      // reaches here directly (it extends RuntimeException, not RDF4JException) when a consumer
-      // excludes a Rio writer factory. Caught broadly on purpose: NullPointerException and
-      // IllegalArgumentException from argument validation are thrown before this try block runs,
-      // so a blanket catch here cannot mask them — it only closes the door on RDF4J types, known
-      // or not yet encountered, that would otherwise leak through a port whose contract is to
-      // keep the backend out of the consumer. Kept as cause so the caller can see what happened.
-      throw new RdfExportException("failed to export the dataset as " + format, e);
-    }
+    Connections.using(repository, conn -> {
+      try {
+        conn.export(Rio.createWriter(toRDF4JFormat(format), out), contexts);
+        return null;
+      } catch (final RuntimeException e) {
+        // RDFHandlerException is where Rio wraps the sink's IOException; RepositoryException can
+        // surface if the connection itself fails while reading; UnsupportedRDFormatException
+        // reaches here directly (it extends RuntimeException, not RDF4JException) when a consumer
+        // excludes a Rio writer factory. Caught broadly on purpose: NullPointerException and
+        // IllegalArgumentException from argument validation are thrown before this block runs,
+        // so a blanket catch here cannot mask them — it only closes the door on RDF4J types, known
+        // or not yet encountered, that would otherwise leak through a port whose contract is to
+        // keep the backend out of the consumer. Kept as cause so the caller can see what happened.
+        throw new RdfExportException("failed to export the dataset as " + format, e);
+      }
+    });
   }
 
   /**

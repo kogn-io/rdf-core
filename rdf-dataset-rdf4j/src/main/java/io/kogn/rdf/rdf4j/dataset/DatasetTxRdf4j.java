@@ -224,8 +224,7 @@ class DatasetTxRdf4j implements DatasetTx {
   public Stream<BindingSet> select(final String sparql, final Map<String, RDFTerm> bindings) {
     requireActive();
     SparqlErrors.requireArguments(sparql, bindings);
-    final TupleQuery query = SparqlErrors
-        .bound(SparqlErrors.translating(() -> connection.prepareTupleQuery(QueryLanguage.SPARQL, sparql)), bindings);
+    final TupleQuery query = SparqlErrors.bound(SparqlErrors.preparedSelect(connection, sparql), bindings);
     final List<org.eclipse.rdf4j.query.BindingSet> rows = SparqlErrors
         .translating(() -> QueryResults.asList(query.evaluate()));
     return rows.stream().<BindingSet>map(RDF4JBindingSet::new).toList().stream();
@@ -285,8 +284,7 @@ class DatasetTxRdf4j implements DatasetTx {
   public boolean ask(final String sparql, final Map<String, RDFTerm> bindings) {
     requireActive();
     SparqlErrors.requireArguments(sparql, bindings);
-    final BooleanQuery query = SparqlErrors
-        .bound(SparqlErrors.translating(() -> connection.prepareBooleanQuery(QueryLanguage.SPARQL, sparql)), bindings);
+    final BooleanQuery query = SparqlErrors.bound(SparqlErrors.preparedAsk(connection, sparql), bindings);
     return SparqlErrors.translating(query::evaluate);
   }
 
@@ -309,8 +307,7 @@ class DatasetTxRdf4j implements DatasetTx {
   public ReadableGraph construct(final String sparql, final Map<String, RDFTerm> bindings) {
     requireActive();
     SparqlErrors.requireArguments(sparql, bindings);
-    final GraphQuery query = SparqlErrors
-        .bound(SparqlErrors.translating(() -> connection.prepareGraphQuery(QueryLanguage.SPARQL, sparql)), bindings);
+    final GraphQuery query = SparqlErrors.bound(SparqlErrors.preparedConstruct(connection, sparql), bindings);
     final Model model = SparqlErrors.translating(() -> QueryResults.asModel(query.evaluate()));
     RDF4JConverters.requireRDF11Terms(model);
     return RDF4JValues.toGraph(model);
