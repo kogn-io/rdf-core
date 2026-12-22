@@ -73,6 +73,28 @@ class SimpleRdfValidationTest {
     assertThatThrownBy(() -> rdf.createBlankNode("")).isInstanceOf(IllegalArgumentException.class);
   }
 
+  /** The positions a foreign term can be handed in are covered against both backends in {@code rdf-dataset-rdf4j}. */
+  @Test
+  void createLiteralAndCreateTripleRejectAForeignIriThatIsNotAbsolute() {
+    final IRI s = rdf.createIRI(EX + "s");
+    final IRI relative = new IRI() {
+      @Override
+      public String getIRIString() {
+        return "no-colon";
+      }
+
+      @Override
+      public String ntriplesString() {
+        return "<no-colon>";
+      }
+    };
+
+    assertThatThrownBy(() -> rdf.createLiteral("x", relative)).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> rdf.createTriple(relative, s, s)).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> rdf.createTriple(s, relative, s)).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> rdf.createTriple(s, s, relative)).isInstanceOf(IllegalArgumentException.class);
+  }
+
   @Test
   void createTripleRejectsNullComponents() {
     final IRI s = rdf.createIRI(EX + "s");

@@ -6,6 +6,7 @@ package io.kogn.rdf.shacl;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.Arrays;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -55,6 +56,30 @@ class ShaclReportTest {
   void conformsTrueWithAViolationResultIsRejected() {
     assertThatThrownBy(() -> new ShaclReport(true, List.of(VIOLATION_RESULT)))
         .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void conformsFalseWithoutAnyResultIsRejected() {
+    assertThatThrownBy(() -> new ShaclReport(false, List.of())).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void conformsFalseWithOnlyNonViolationResultsIsRejected() {
+    assertThatThrownBy(() -> new ShaclReport(false, List.of(WARNING_RESULT)))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void nonConformingReportMayCarryWarningsBesidesItsViolation() {
+    ShaclReport report = new ShaclReport(false, List.of(WARNING_RESULT, VIOLATION_RESULT));
+
+    assertThat(report.results()).containsExactly(WARNING_RESULT, VIOLATION_RESULT);
+  }
+
+  @Test
+  void nullResultAmongTheResultsIsRejected() {
+    assertThatThrownBy(() -> new ShaclReport(true, Arrays.asList(WARNING_RESULT, null)))
+        .isExactlyInstanceOf(NullPointerException.class);
   }
 
   @Test

@@ -117,11 +117,14 @@ absolute, empty language tags and blank node labels, `rdf:langString` and
 a forbidden character, a malformed language tag or blank node label, an
 unpaired UTF-16 surrogate), and otherwise emits the same RDF 1.1 N-Triples in
 both, escaped, so a consumer that writes N-Triples from it gets valid output
-whichever backend produced the term. `SimpleRdf` is therefore no longer a
-lenient test double:
-code that passes against it does not fail on the RDF4J backend for input
-validity. One gap remains: `RDF4JFactory.createBlankNode` still accepts the
-empty label, which `SimpleRdf` rejects.
+whichever backend produced the term. Both factories take a term of another
+implementation by value, under the same rules as their own `create*` methods, so
+code that creates terms with one factory sees the same rejections with the other.
+What is stricter on the RDF4J side is adding: `RDF4JGraph.add` and the stores
+reject an IRI RDF4J cannot parse, an ill-typed literal and an invalid language
+tag, which `SimpleGraph` accepts. The `hashCode` formulas of the terms and of
+`Triple` are part of their interfaces, so implementations mix in one hash-based
+graph.
 
 ## The dataset ports (`rdf-dataset`)
 

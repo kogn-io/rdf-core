@@ -44,6 +44,7 @@ class RDFTermContractCrossBackendTest {
     assertThatThrownBy(() -> rdf.createLiteral(null, "en")).isInstanceOf(NullPointerException.class);
     assertThatThrownBy(() -> rdf.createLiteral("x", (String) null)).isInstanceOf(NullPointerException.class);
     assertThatThrownBy(() -> rdf.createLiteral("x", (IRI) null)).isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> rdf.createBlankNode(null)).isInstanceOf(NullPointerException.class);
     assertThatThrownBy(() -> rdf.createTriple(null, s, s)).isInstanceOf(NullPointerException.class);
     assertThatThrownBy(() -> rdf.createTriple(s, null, s)).isInstanceOf(NullPointerException.class);
     assertThatThrownBy(() -> rdf.createTriple(s, s, null)).isInstanceOf(NullPointerException.class);
@@ -58,6 +59,7 @@ class RDFTermContractCrossBackendTest {
     assertThatThrownBy(() -> rdf.createIRI("no-colon")).isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> rdf.createLiteral("x", "")).isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> rdf.createLiteral("x", langString)).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> rdf.createBlankNode("")).isInstanceOf(IllegalArgumentException.class);
   }
 
   @ParameterizedTest(name = "{0}")

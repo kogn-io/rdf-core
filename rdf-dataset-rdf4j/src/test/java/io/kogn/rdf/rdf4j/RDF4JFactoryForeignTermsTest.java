@@ -45,10 +45,10 @@ class RDF4JFactoryForeignTermsTest {
   }
 
   @Test
-  void createTripleRejectsANullSubjectWithTheConvertersMessage() {
+  void createTripleRejectsANullSubjectNamingIt() {
     final IRI p = rdf.createIRI(P);
 
     assertThatThrownBy(() -> rdf.createTriple(null, p, p)).isInstanceOf(NullPointerException.class)
-        .hasMessageContaining("resource must not be null");
+        .hasMessageContaining("subject must not be null");
   }
 }

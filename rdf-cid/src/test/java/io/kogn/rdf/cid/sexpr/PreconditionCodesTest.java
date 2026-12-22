@@ -17,6 +17,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import io.kogn.rdf.cid.AsWrittenTriple;
 import io.kogn.rdf.cid.CanonicalizationResourceLimitExceededException;
 import io.kogn.rdf.terms.BlankNode;
 import io.kogn.rdf.terms.IRI;
@@ -48,7 +49,7 @@ class PreconditionCodesTest {
   }
 
   private static Triple triple(String subject, String predicate, RDFTerm object) {
-    return RDF_FACTORY.createTriple(RDF_FACTORY.createIRI(subject), RDF_FACTORY.createIRI(predicate), object);
+    return new AsWrittenTriple(RDF_FACTORY.createIRI(subject), RDF_FACTORY.createIRI(predicate), object);
   }
 
   private static IRI iri(String value) {

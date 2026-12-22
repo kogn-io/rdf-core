@@ -25,6 +25,10 @@ import io.kogn.rdf.terms.Triple;
  * <p>A graph is a set of triples: {@link #add}, {@link #remove} and {@link #contains} match on
  * subject, predicate and object only, and {@code add} writes new triples into the default
  * context.</p>
+ *
+ * <p>{@code add} applies the checks of the stores of this backend and rejects, with an
+ * {@link IllegalArgumentException}, an IRI RDF4J cannot parse, an ill-typed literal and an
+ * invalid language tag. Looking up or removing a triple with such a term is no error.</p>
  */
 public final class RDF4JGraph implements Graph {
 
@@ -65,17 +69,19 @@ public final class RDF4JGraph implements Graph {
 
   @Override
   public void remove(Triple triple) {
-    org.eclipse.rdf4j.model.Resource rdf4jSubject = RDF4JConverters.toRDF4JResource(triple.getSubject());
-    org.eclipse.rdf4j.model.IRI rdf4jPredicate = RDF4JConverters.toRDF4JIRI(triple.getPredicate());
-    Value rdf4jObject = RDF4JConverters.toRDF4JValue(triple.getObject());
+    org.eclipse.rdf4j.model.Resource rdf4jSubject = (org.eclipse.rdf4j.model.Resource) RDF4JFactory
+        .toValue(triple.getSubject());
+    org.eclipse.rdf4j.model.IRI rdf4jPredicate = RDF4JFactory.toValue(triple.getPredicate());
+    Value rdf4jObject = RDF4JFactory.toValue(triple.getObject());
     model.remove(rdf4jSubject, rdf4jPredicate, rdf4jObject);
   }
 
   @Override
   public boolean contains(Triple triple) {
-    org.eclipse.rdf4j.model.Resource rdf4jSubject = RDF4JConverters.toRDF4JResource(triple.getSubject());
-    org.eclipse.rdf4j.model.IRI rdf4jPredicate = RDF4JConverters.toRDF4JIRI(triple.getPredicate());
-    Value rdf4jObject = RDF4JConverters.toRDF4JValue(triple.getObject());
+    org.eclipse.rdf4j.model.Resource rdf4jSubject = (org.eclipse.rdf4j.model.Resource) RDF4JFactory
+        .toValue(triple.getSubject());
+    org.eclipse.rdf4j.model.IRI rdf4jPredicate = RDF4JFactory.toValue(triple.getPredicate());
+    Value rdf4jObject = RDF4JFactory.toValue(triple.getObject());
     return model.contains(rdf4jSubject, rdf4jPredicate, rdf4jObject);
   }
 
@@ -92,9 +98,11 @@ public final class RDF4JGraph implements Graph {
   @Override
   public Stream<Triple> stream(BlankNodeOrIRI subject, IRI predicate, RDFTerm object) {
     // Convert our API types to RDF4J types, using null for wildcards
-    org.eclipse.rdf4j.model.Resource rdf4jSubject = subject != null ? RDF4JConverters.toRDF4JResource(subject) : null;
-    org.eclipse.rdf4j.model.IRI rdf4jPredicate = predicate != null ? RDF4JConverters.toRDF4JIRI(predicate) : null;
-    Value rdf4jObject = object != null ? RDF4JConverters.toRDF4JValue(object) : null;
+    org.eclipse.rdf4j.model.Resource rdf4jSubject = subject != null
+        ? (org.eclipse.rdf4j.model.Resource) RDF4JFactory.toValue(subject)
+        : null;
+    org.eclipse.rdf4j.model.IRI rdf4jPredicate = predicate != null ? RDF4JFactory.toValue(predicate) : null;
+    Value rdf4jObject = object != null ? RDF4JFactory.toValue(object) : null;
 
     // Use RDF4J Model's filter method for pattern matching
     return model.filter(rdf4jSubject, rdf4jPredicate, rdf4jObject)

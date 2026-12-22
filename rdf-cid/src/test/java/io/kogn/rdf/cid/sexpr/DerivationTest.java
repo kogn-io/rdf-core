@@ -21,6 +21,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import io.kogn.rdf.cid.AsWrittenLiteral;
 import io.kogn.rdf.cid.AsWrittenRDF;
+import io.kogn.rdf.cid.AsWrittenTriple;
 import io.kogn.rdf.terms.BlankNode;
 import io.kogn.rdf.terms.Graph;
 import io.kogn.rdf.terms.IRI;
@@ -151,7 +152,7 @@ class DerivationTest {
   @Test
   @DisplayName("two spellings of one language tag are one literal, and one triple")
   void twoSpellingsOfOneLanguageTagCollapse() {
-    List<Triple> both = List.of(rdf.createTriple(self, p, new AsWrittenLiteral("x", "EN")),
+    List<Triple> both = List.of(new AsWrittenTriple(self, p, new AsWrittenLiteral("x", "EN")),
         rdf.createTriple(self, p, rdf.createLiteral("x", "en")));
     List<Triple> one = List.of(rdf.createTriple(self, p, rdf.createLiteral("x", "en")));
 
@@ -169,7 +170,7 @@ class DerivationTest {
     BlankNode other = rdf.createBlankNode("other");
     IRI q = rdf.createIRI("http://example.org/q");
     return List.of(rdf.createTriple(self, p, tagged), rdf.createTriple(self, p, other),
-        rdf.createTriple(tagged, q, new AsWrittenLiteral("v" + value, tag)),
+        new AsWrittenTriple(tagged, q, new AsWrittenLiteral("v" + value, tag)),
         rdf.createTriple(other, q, rdf.createLiteral("v" + value, "de")));
   }
 
