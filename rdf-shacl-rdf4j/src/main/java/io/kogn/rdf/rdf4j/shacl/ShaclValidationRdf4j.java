@@ -3,8 +3,11 @@
 
 package io.kogn.rdf.rdf4j.shacl;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -188,6 +191,16 @@ import io.kogn.rdf.terms.SimpleRdf;
  * rest on an answer nobody gave. A call is refused when the evaluation reaches it; a query with
  * no node to check makes none.</p>
  *
+ * <h2>Long lists and deep nesting are limited by the stack</h2>
+ *
+ * <p>RDF4J recurses once or more per entry of an {@code sh:in} list, per level of a path expression
+ * and per level of nested shapes. Shapes too long or too deep for the stack of the calling thread
+ * are rejected with a {@link ShaclValidationException} whose cause chain ends in the
+ * {@link StackOverflowError}. There is no fixed limit: it depends on the stack size of the thread
+ * ({@code -Xss}). As an order of magnitude, a 1 MB stack holds an {@code sh:in} list of a
+ * thousand entries and a nesting of a few hundred levels. A caller that needs more runs the
+ * validation on a thread with a larger stack.</p>
+ *
  * <h2>Shapes-graph links are ignored</h2>
  *
  * <p>The shapes to validate against are exactly the {@code shapes} argument. A
@@ -222,6 +235,10 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
   private static final List<IRI> IGNORED_CONSTRUCTS = List.of(SHACL.ZERO_OR_MORE_PATH, SHACL.ONE_OR_MORE_PATH,
       SHACL.ZERO_OR_ONE_PATH, SHACL.XONE, SHACL.VALIDATOR_PROP, SHACL.NODE_VALIDATOR, SHACL.PROPERTY_VALIDATOR);
 
+  /** A path node the well-formedness check is inside of, with the operands it has yet to enter. */
+  private record PathWalk(Resource node, Iterator<Value> operands) {
+  }
+
   /** Supplies a fresh, uninitialized sail for each input graph of one validation run. */
   private final Supplier<Sail> sailFactory;
 
@@ -249,7 +266,12 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
     try {
       report = runValidation(data, shapes, options, sails);
     } catch (RuntimeException | Error e) {
-      shutDownAfterFailure(sails, e);
+      // A stack overflow can cut RDF4J off between acquiring and releasing a read lock of a
+      // MemoryStore, whose shutdown then spins forever. Such a sail holds nothing but heap, so it is
+      // left to the garbage collector.
+      if (!isStackOverflow(e)) {
+        shutDownAfterFailure(sails, e);
+      }
       throw e;
     }
     shutDown(sails);
@@ -258,7 +280,7 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
 
   /**
    * Runs one validation; every sail it creates is registered in {@code sails} before it is
-   * initialized, so the caller shuts each one down whether the run succeeds or fails.
+   * initialized, so the caller can shut each one down whether the run succeeds or fails.
    */
   private ShaclReport runValidation(ReadableGraph data, ReadableGraph shapes, ValidationOptions options,
       List<Sail> sails) {
@@ -280,10 +302,15 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
           .build()
           .validate(dataSail);
       report = toShaclReport(backendReport);
-    } catch (RuntimeException | AssertionError e) {
+    } catch (RuntimeException | Error e) {
+      if (isStackOverflow(e)) {
+        throw outOfStack(e);
+      }
       // Whatever fails after a refusal is its consequence: a swallowed SERVICE SILENT leaves
       // variables unbound, which RDF4J trips over later on.
-      rejectServiceCalls(services, e);
+      if (e instanceof RuntimeException || e instanceof AssertionError) {
+        rejectServiceCalls(services, e);
+      }
       // ShaclUnsupportedException extends UnsupportedOperationException, not RDF4JException,
       // so it needs its own alternative. RDF4J has only ever been observed handing it over
       // wrapped in a ShaclShapeParsingException; the alternative is the defence against the
@@ -295,6 +322,21 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
     }
     rejectServiceCalls(services, null);
     return report;
+  }
+
+  /** Whether {@code failure} is a stack overflow or was caused by one; RDF4J and its caches wrap them. */
+  private static boolean isStackOverflow(Throwable failure) {
+    for (Throwable current = failure; current != null; current = current.getCause()) {
+      if (current instanceof StackOverflowError) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static ShaclValidationException outOfStack(Throwable overflow) {
+    return new ShaclValidationException("SHACL validation ran out of stack: a list in the shapes graph is too long, or "
+        + "its shapes or path expressions are nested too deep, for the stack size of this thread", overflow);
   }
 
   /**
@@ -378,12 +420,12 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
       for (Statement statement : shapes.filter(null, parameter, null)) {
         listElements(shapes, statement.getObject(), parameter);
         if (SHACL.ALTERNATIVE_PATH.equals(parameter)) {
-          requireWellFormedPath(shapes, statement.getSubject(), new HashSet<>(), checkedPaths);
+          requireWellFormedPath(shapes, statement.getSubject(), checkedPaths);
         }
       }
     }
     for (Value path : shapes.filter(null, SHACL.PATH, null).objects()) {
-      requireWellFormedPath(shapes, path, new HashSet<>(), checkedPaths);
+      requireWellFormedPath(shapes, path, checkedPaths);
     }
   }
 
@@ -412,31 +454,50 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
    * rejected: {@code enclosing} holds the nodes the walk is currently inside of. A node
    * reached twice without being its own operand — the same path shared by two alternatives,
    * say — is no cycle; {@code checked} holds the nodes already walked in full, so such
-   * sharing is checked once.
+   * sharing is checked once. The walk keeps its own stack, so its depth is not limited by the
+   * thread's.
    */
-  private static void requireWellFormedPath(Model shapes, Value path, Set<Resource> enclosing, Set<Resource> checked) {
+  private static void requireWellFormedPath(Model shapes, Value path, Set<Resource> checked) {
+    Set<Resource> enclosing = new HashSet<>();
+    Deque<PathWalk> walks = new ArrayDeque<>();
+    enterPath(shapes, path, enclosing, checked).ifPresent(walks::push);
+    while (!walks.isEmpty()) {
+      PathWalk walk = walks.peek();
+      if (walk.operands().hasNext()) {
+        enterPath(shapes, walk.operands().next(), enclosing, checked).ifPresent(walks::push);
+      } else {
+        walks.pop();
+        enclosing.remove(walk.node());
+        checked.add(walk.node());
+      }
+    }
+  }
+
+  /** Starts the walk of {@code path}, or returns empty if it is no node to expand or already checked. */
+  private static Optional<PathWalk> enterPath(Model shapes, Value path, Set<Resource> enclosing,
+      Set<Resource> checked) {
     if (!(path instanceof BNode node) || checked.contains(node)) {
-      return;
+      return Optional.empty();
     }
     if (!enclosing.add(node)) {
       throw new ShaclValidationException(
           "the shapes graph holds a cyclic path expression: " + node + " is an operand of itself", null);
     }
+    return Optional.of(new PathWalk(node, pathOperands(shapes, node).iterator()));
+  }
+
+  private static List<Value> pathOperands(Model shapes, BNode node) {
+    List<Value> operands = new ArrayList<>();
     if (shapes.contains(node, RDF.FIRST, null) || shapes.contains(node, RDF.REST, null)) {
-      listElements(shapes, node, SHACL.PATH)
-          .forEach(element -> requireWellFormedPath(shapes, element, enclosing, checked));
+      operands.addAll(listElements(shapes, node, SHACL.PATH));
     }
     for (Value alternatives : shapes.filter(node, SHACL.ALTERNATIVE_PATH, null).objects()) {
-      listElements(shapes, alternatives, SHACL.ALTERNATIVE_PATH)
-          .forEach(element -> requireWellFormedPath(shapes, element, enclosing, checked));
+      operands.addAll(listElements(shapes, alternatives, SHACL.ALTERNATIVE_PATH));
     }
     for (IRI operator : PATH_OPERATORS) {
-      shapes.filter(node, operator, null)
-          .objects()
-          .forEach(operand -> requireWellFormedPath(shapes, operand, enclosing, checked));
+      operands.addAll(shapes.filter(node, operator, null).objects());
     }
-    enclosing.remove(node);
-    checked.add(node);
+    return operands;
   }
 
   private static List<Value> listElements(Model shapes, Value head, IRI parameter) {
