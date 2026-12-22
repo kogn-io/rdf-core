@@ -27,6 +27,12 @@ import io.kogn.rdf.terms.RDFTerm;
  * string is a valid SPARQL 1.1 update that does nothing; this port rejects it all the same, as a
  * call that most likely lost its update on the way.</p>
  *
+ * <p>A store that cannot be opened for the call is a {@link DatasetStorageException}, as on every
+ * other port of this package. The same type reports that the update succeeded and only closing the
+ * connection failed after it; its message says so, and running the update again would apply it
+ * twice. A query handed to {@link #update(String)} is no update and a
+ * {@link MalformedSparqlException}.</p>
+ *
  * <p><strong>Caller must address named graphs explicitly.</strong> The dataset model has
  * no default graph (see the package documentation), but this port does not parse or
  * police the SPARQL text it is given: an {@code INSERT DATA} (or {@code DELETE DATA},
@@ -66,6 +72,9 @@ public interface SparqlUpdate {
    * @throws MalformedSparqlException if the SPARQL string is syntactically invalid
    * @throws SparqlEvaluationException if the SPARQL string is well-formed but the backend fails
    *     while evaluating it
+   * @throws DatasetStorageException if the store cannot be opened, in which case nothing was
+   *     executed, or cannot be closed after the update succeeded, in which case the update has
+   *     been applied
    */
   void update(String sparql);
 
@@ -87,6 +96,9 @@ public interface SparqlUpdate {
    * @throws MalformedSparqlException if the SPARQL string is syntactically invalid
    * @throws SparqlEvaluationException if the SPARQL string is well-formed but the backend fails
    *     while evaluating it
+   * @throws DatasetStorageException if the store cannot be opened, in which case nothing was
+   *     executed, or cannot be closed after the update succeeded, in which case the update has
+   *     been applied
    */
   void update(String sparql, Map<String, RDFTerm> bindings);
 }

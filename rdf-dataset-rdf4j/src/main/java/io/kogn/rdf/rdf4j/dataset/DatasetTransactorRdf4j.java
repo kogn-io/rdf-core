@@ -173,57 +173,32 @@ public class DatasetTransactorRdf4j implements DatasetTransactor {
     }
     inTransaction.set(true);
     try {
-      return doInTransaction(work);
+      return Connections.using(repository, conn -> doInTransaction(conn, work));
     } finally {
       inTransaction.remove();
     }
   }
 
-  private <T> T doInTransaction(final Function<DatasetTx, T> work) {
-    final RepositoryConnection conn = StorageErrors.translating(() -> Connections.open(repository));
-    Throwable failure = null;
+  private static <T> T doInTransaction(final RepositoryConnection conn, final Function<DatasetTx, T> work) {
+    StorageErrors.running(() -> conn.begin(IsolationLevels.SERIALIZABLE));
+    final DatasetTxRdf4j tx = new DatasetTxRdf4j(conn);
     try {
-      StorageErrors.running(() -> conn.begin(IsolationLevels.SERIALIZABLE));
-      final DatasetTxRdf4j tx = new DatasetTxRdf4j(conn);
+      final T result = work.apply(tx);
       try {
-        final T result = work.apply(tx);
-        try {
-          conn.commit();
-        } catch (RuntimeException e) {
-          throw translateCommitFailure(e);
-        }
-        return result;
-      } catch (Throwable e) {
-        try {
-          conn.rollback();
-        } catch (RuntimeException rollbackEx) {
-          e.addSuppressed(rollbackEx);
-        }
-        throw e;
-      } finally {
-        tx.invalidate();
+        conn.commit();
+      } catch (RuntimeException e) {
+        throw translateCommitFailure(e);
       }
+      return result;
     } catch (Throwable e) {
-      failure = e;
+      try {
+        conn.rollback();
+      } catch (RuntimeException rollbackEx) {
+        e.addSuppressed(rollbackEx);
+      }
       throw e;
     } finally {
-      close(conn, failure);
-    }
-  }
-
-  /**
-   * Closes the connection. A failing close must not mask the failure that ended the transaction;
-   * it is attached to it as suppressed. If the transaction itself succeeded, the failed close is
-   * the storage failure.
-   */
-  private static void close(final RepositoryConnection conn, final Throwable failure) {
-    try {
-      conn.close();
-    } catch (RuntimeException closeEx) {
-      if (failure == null) {
-        throw StorageErrors.storageFailure(closeEx);
-      }
-      failure.addSuppressed(closeEx);
+      tx.invalidate();
     }
   }
 

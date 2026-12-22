@@ -136,16 +136,23 @@ concern:
   `MalformedSparqlException` for a string that does not parse,
   `SparqlEvaluationException` for a well-formed one the backend could not carry
   out (an unreachable `SERVICE` endpoint, a `LOAD` that cannot fetch its
-  source), each with the backend's own signal kept as cause. The graph
+  source), each with the backend's own signal kept as cause. A valid query of
+  another form than the operation runs (an `ASK` handed to `select`) is a defect
+  of the call and an `IllegalArgumentException`. The graph
   operations — `GraphStore`, hence `DatasetTx` too, plus `DatasetTx#contains`
   and `DatasetTx#match` and the commit in `DatasetTransactor#inTransaction` — have the same kind of
   neutral type, `DatasetStorageException`: an I/O failure, a store that is shut
   down or locked, a failed read, a failed commit that is not a lost race, with
-  the backend's signal as cause. What stays outside that translation are
+  the backend's signal as cause. A store that cannot be opened for a call is this
+  type on every port, the SPARQL ports and `DatasetExport` included, and so is a
+  connection that cannot be closed after the operation succeeded: the message
+  says that it did, and a write has been applied then. If the operation failed
+  too, its own exception is the one thrown and the failed close is attached as
+  suppressed. What stays outside that translation are
   defects of the call, which keep their own types and are not worth a retry: a
   term that cannot be converted, a `NullPointerException` for a `null` argument,
-  an `IllegalArgumentException` for an empty or blank SPARQL string, and the
-  `IllegalStateException` for an RDF 1.2 triple term or directional language
+  an `IllegalArgumentException` for an empty or blank SPARQL string or a query of
+  the wrong form, and the `IllegalStateException` for an RDF 1.2 triple term or directional language
   string in a stored graph that the data model cannot represent. (Either one in a
   document handed to `GraphImport` is different: the document is the input, not
   the store's state, and it fails like any other unreadable document, with
@@ -167,8 +174,8 @@ concern:
   where) or a single named graph (any format). Where
   `GraphStore#snapshot(IRI)` returns an in-memory graph, this produces a
   document. The stream stays the caller's: it is written to and
-  flushed, never closed, and a failure to write surfaces as the neutral
-  `RdfExportException`. Deliberately *not* part of `DatasetTx`
+  flushed, never closed, and a failure to write, or to read the open store,
+  surfaces as the neutral `RdfExportException`. Deliberately *not* part of `DatasetTx`
   ([ADR-0013](docs/adr/0013-standalone-dataset-export-port.md)): a dump streams
   at the pace of the caller's sink and would hold a transaction open for that
   span while observing the whole store, and a dump cannot act as the
@@ -291,8 +298,8 @@ public member names an RDF4J type:
   `DatasetTxRdf4j`) each wrap a *caller-supplied* `Repository` and are
   store-agnostic — hand them an initialized `Repository` from anywhere and they
   work. They never initialize it themselves: on a repository that is shut down
-  (or was never initialized) every operation fails with the port's failure type
-  instead of starting the store again. They do not build a store; assembling one
+  (or was never initialized) every operation fails with a
+  `DatasetStorageException` instead of starting the store again. They do not build a store; assembling one
   is the hosting adapter's job (below).
 - `DatasetExportRdf4j` streams: `RepositoryConnection#export` feeds a `Rio`
   writer that writes straight to the caller's stream, so no intermediate `Model`

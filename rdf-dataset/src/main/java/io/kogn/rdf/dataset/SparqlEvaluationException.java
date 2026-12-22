@@ -10,7 +10,9 @@ package io.kogn.rdf.dataset;
  * {@link DatasetTx} — when the SPARQL string parsed, but the backend could not carry it out: a
  * federated {@code SERVICE} clause whose endpoint is unreachable, a {@code LOAD} whose source
  * cannot be fetched, a {@code CREATE GRAPH} for a graph that already exists, or a storage
- * failure while the result was being read.</p>
+ * failure while the result was being read. A store that cannot even be opened for the call is a
+ * {@link DatasetStorageException} instead, and a query of another form than the operation runs an
+ * {@link IllegalArgumentException}.</p>
  *
  * <p>This is the neutral, backend-independent form of an evaluation failure, the counterpart
  * of {@link MalformedSparqlException} for the stage after parsing. Implementations translate

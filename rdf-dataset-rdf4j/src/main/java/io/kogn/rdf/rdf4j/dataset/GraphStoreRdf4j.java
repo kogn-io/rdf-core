@@ -5,6 +5,7 @@ package io.kogn.rdf.rdf4j.dataset;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.function.ToLongFunction;
 
 import org.eclipse.rdf4j.common.transaction.IsolationLevels;
@@ -63,12 +64,12 @@ public class GraphStoreRdf4j implements GraphStore {
   public long add(final IRI namedGraph, final ReadableGraph triples) {
     final org.eclipse.rdf4j.model.IRI context = RDF4JConverters.toRDF4JIRI(namedGraph);
     final List<Statement> statements = RDF4JConverters.toStatements(triples);
-    return StorageErrors.translating(() -> inTransaction(conn -> {
+    return inTransaction(conn -> {
       final long before = conn.size(context);
       statements.forEach(
           statement -> conn.add(statement.getSubject(), statement.getPredicate(), statement.getObject(), context));
       return conn.size(context) - before;
-    }));
+    });
   }
 
   /**
@@ -81,12 +82,12 @@ public class GraphStoreRdf4j implements GraphStore {
   public long remove(final IRI namedGraph, final ReadableGraph triples) {
     final org.eclipse.rdf4j.model.IRI context = RDF4JConverters.toRDF4JIRI(namedGraph);
     final List<Statement> statements = RDF4JConverters.toStatements(triples);
-    return StorageErrors.translating(() -> inTransaction(conn -> {
+    return inTransaction(conn -> {
       final long before = conn.size(context);
       statements.forEach(
           statement -> conn.remove(statement.getSubject(), statement.getPredicate(), statement.getObject(), context));
       return before - conn.size(context);
-    }));
+    });
   }
 
   /**
@@ -112,7 +113,7 @@ public class GraphStoreRdf4j implements GraphStore {
    * {@link DatasetTransactorRdf4j} for that stronger case.</p>
    */
   private long inTransaction(final ToLongFunction<RepositoryConnection> work) {
-    try (RepositoryConnection conn = Connections.open(repository)) {
+    return onConnection(conn -> {
       conn.begin(IsolationLevels.SNAPSHOT);
       try {
         final long result = work.applyAsLong(conn);
@@ -126,16 +127,23 @@ public class GraphStoreRdf4j implements GraphStore {
         }
         throw e;
       }
-    }
+    });
+  }
+
+  /**
+   * Runs RDF4J calls on a connection of their own, translating their failures; see
+   * {@link StorageErrors} for what may go in, and {@link Connections} for opening and closing.
+   */
+  private <T> T onConnection(final Function<RepositoryConnection, T> backendCalls) {
+    return Connections.using(repository, conn -> StorageErrors.translating(() -> backendCalls.apply(conn)));
   }
 
   @Override
   public void clear(final IRI namedGraph) {
     final org.eclipse.rdf4j.model.IRI context = RDF4JConverters.toRDF4JIRI(namedGraph);
-    StorageErrors.running(() -> {
-      try (RepositoryConnection conn = Connections.open(repository)) {
-        conn.clear(context);
-      }
+    onConnection(conn -> {
+      conn.clear(context);
+      return null;
     });
   }
 
@@ -152,9 +160,8 @@ public class GraphStoreRdf4j implements GraphStore {
   @Override
   public ReadableGraph snapshot(final IRI namedGraph) {
     final org.eclipse.rdf4j.model.IRI context = RDF4JConverters.toRDF4JIRI(namedGraph);
-    final List<Statement> statements = StorageErrors.translating(() -> {
-      try (RepositoryConnection conn = Connections.open(repository);
-          RepositoryResult<Statement> result = conn.getStatements(null, null, null, false, context)) {
+    final List<Statement> statements = onConnection(conn -> {
+      try (RepositoryResult<Statement> result = conn.getStatements(null, null, null, false, context)) {
         return result.asList();
       }
     });
@@ -172,11 +179,7 @@ public class GraphStoreRdf4j implements GraphStore {
   @Override
   public long count(final IRI namedGraph) {
     final org.eclipse.rdf4j.model.IRI context = RDF4JConverters.toRDF4JIRI(namedGraph);
-    return StorageErrors.translating(() -> {
-      try (RepositoryConnection conn = Connections.open(repository)) {
-        return conn.size(context);
-      }
-    });
+    return onConnection(conn -> conn.size(context));
   }
 
   /**
@@ -187,10 +190,6 @@ public class GraphStoreRdf4j implements GraphStore {
    */
   @Override
   public long count() {
-    return StorageErrors.translating(() -> {
-      try (RepositoryConnection conn = Connections.open(repository)) {
-        return conn.size();
-      }
-    });
+    return onConnection(conn -> conn.size());
   }
 }

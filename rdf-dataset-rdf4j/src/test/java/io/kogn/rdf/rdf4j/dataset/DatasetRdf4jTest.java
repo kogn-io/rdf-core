@@ -62,6 +62,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import io.kogn.rdf.dataset.BindingSet;
 import io.kogn.rdf.dataset.ConcurrencyConflictException;
@@ -73,7 +74,6 @@ import io.kogn.rdf.dataset.RdfFormat;
 import io.kogn.rdf.dataset.SparqlEvaluationException;
 import io.kogn.rdf.rdf4j.RDF4JFactory;
 import io.kogn.rdf.rdf4j.RDF4JIRI;
-import io.kogn.rdf.terms.BlankNodeOrIRI;
 import io.kogn.rdf.terms.Graph;
 import io.kogn.rdf.terms.IRI;
 import io.kogn.rdf.terms.Literal;
@@ -336,54 +336,114 @@ class DatasetRdf4jTest {
       assertThat(store.count(GRAPH_2)).isEqualTo(0L);
     }
 
-    @Test
-    @DisplayName("add rolls back a half-applied batch and propagates unchanged when an Error"
-        + " interrupts the stream (issue #68)")
-    void add_streamThrowsErrorPartwayThrough_rollsBackHalfAppliedBatchAndPropagates() {
-      // given — two triples; the wrapping stream lets the first one through conn.add before
-      // throwing, so this also proves the already-applied first triple is rolled back, not merely
-      // that the second one never lands. StackOverflowError stands in for a JVM-level failure
-      // inside the batch, the case the explicit RuntimeException-only catch in
-      // GraphStoreRdf4j#inTransaction used to miss.
-      final Graph twoTriples = rdf.createGraph();
-      twoTriples.add(rdf.createTriple(SUBJECT, PREDICATE, OBJECT));
-      twoTriples.add(rdf.createTriple(SUBJECT, PREDICATE, rdf.createLiteral("second")));
-      final ReadableGraph poisonedAfterFirst = new ReadableGraph() {
-        @Override
-        public boolean contains(final Triple triple) {
-          return twoTriples.contains(triple);
-        }
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("backendInterruptions")
+    @DisplayName("add rolls back a half-applied batch when the backend fails on a later triple, with an Error as well"
+        + " as with an exception (issue #68)")
+    void add_backendFailsPartwayThrough_rollsBackHalfAppliedBatch(final Throwable failure) {
+      // given
+      final InterruptedBatch backend = new InterruptedBatch(repository, failure);
 
-        @Override
-        public long size() {
-          return twoTriples.size();
-        }
+      // when, then — the first triple reached the backend, the second did not
+      assertThatThrownBy(() -> new GraphStoreRdf4j(backend).add(GRAPH_1, twoTriples()))
+          .satisfies(thrown -> assertThat(Stream.of(thrown, thrown.getCause())).contains(failure));
+      assertThat(backend.calls).containsExactly("add", "add", "rollback", "close");
+      assertThat(store.count(GRAPH_1)).isZero();
+    }
 
-        @Override
-        public Stream<Triple> stream() {
-          final AtomicInteger seen = new AtomicInteger();
-          return twoTriples.stream().peek(triple -> {
-            if (seen.incrementAndGet() == 2) {
-              throw new StackOverflowError("deliberate failure");
-            }
-          });
-        }
-
-        @Override
-        public Stream<Triple> stream(final BlankNodeOrIRI subject, final IRI predicate, final RDFTerm object) {
-          return twoTriples.stream(subject, predicate, object);
-        }
-
-        @Override
-        public boolean isEmpty() {
-          return twoTriples.isEmpty();
-        }
-      };
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("backendInterruptions")
+    @DisplayName("remove rolls back a half-applied batch when the backend fails on a later triple")
+    void remove_backendFailsPartwayThrough_rollsBackHalfAppliedBatch(final Throwable failure) {
+      // given
+      store.add(GRAPH_1, twoTriples());
+      final InterruptedBatch backend = new InterruptedBatch(repository, failure);
 
       // when, then
-      assertThatThrownBy(() -> store.add(GRAPH_1, poisonedAfterFirst)).isInstanceOf(StackOverflowError.class)
-          .hasMessage("deliberate failure");
-      assertThat(store.count(GRAPH_1)).isEqualTo(0L);
+      assertThatThrownBy(() -> new GraphStoreRdf4j(backend).remove(GRAPH_1, twoTriples()))
+          .satisfies(thrown -> assertThat(Stream.of(thrown, thrown.getCause())).contains(failure));
+      assertThat(backend.calls).containsExactly("remove", "remove", "rollback", "close");
+      assertThat(store.count(GRAPH_1)).isEqualTo(2L);
+    }
+
+    static Stream<Throwable> backendInterruptions() {
+      return Stream.of(new RepositoryException("disk full"), new StackOverflowError("deliberate failure"));
+    }
+
+    private Graph twoTriples() {
+      final Graph graph = singleTripleGraph();
+      graph.add(rdf.createTriple(SUBJECT, PREDICATE, rdf.createLiteral("second")));
+      return graph;
+    }
+
+    /**
+     * Carries out the first mutation of a batch and fails the second. Records the calls that
+     * matter for the rollback: closing an RDF4J connection rolls an open transaction back too, so
+     * the state of the store alone does not show who did it.
+     */
+    private static final class InterruptedBatch extends RepositoryWrapper {
+
+      private final List<String> calls = new ArrayList<>();
+      private final Throwable failure;
+
+      InterruptedBatch(final Repository delegate, final Throwable failure) {
+        super(delegate);
+        this.failure = failure;
+      }
+
+      private void mutate(final String name, final Runnable mutation) {
+        calls.add(name);
+        if (calls.size() == 1) {
+          mutation.run();
+        } else if (failure instanceof Error error) {
+          throw error;
+        } else {
+          throw (RuntimeException) failure;
+        }
+      }
+
+      @Override
+      public RepositoryConnection getConnection() {
+        final RepositoryConnection target = super.getConnection();
+        return new RepositoryConnectionWrapper(this, target) {
+          @Override
+          public void add(final Resource s, final org.eclipse.rdf4j.model.IRI p, final org.eclipse.rdf4j.model.Value o,
+              final Resource... contexts) {
+            mutate("add", () -> target.add(s, p, o, contexts));
+          }
+
+          @Override
+          public void remove(final Resource s, final org.eclipse.rdf4j.model.IRI p,
+              final org.eclipse.rdf4j.model.Value o, final Resource... contexts) {
+            mutate("remove", () -> target.remove(s, p, o, contexts));
+          }
+
+          @Override
+          public void rollback() {
+            calls.add("rollback");
+            super.rollback();
+          }
+
+          @Override
+          public void close() {
+            calls.add("close");
+            super.close();
+          }
+        };
+      }
+    }
+
+    @Test
+    @DisplayName("count over the whole store includes the default graph, which no named-graph count reaches")
+    void count_includesTheDefaultGraph() {
+      // given — an update without a GRAPH clause lands in the default graph
+      store.add(GRAPH_1, singleTripleGraph());
+      new SparqlUpdateRdf4j(repository).update("INSERT DATA { <" + SUBJECT.getIRIString() + "> <"
+          + PREDICATE.getIRIString() + "> \"in the default graph\" }");
+
+      // when, then
+      assertThat(store.count()).isEqualTo(2L);
+      assertThat(store.count(GRAPH_1)).isEqualTo(1L);
     }
 
     @Test
@@ -410,6 +470,30 @@ class DatasetRdf4jTest {
     void setUp() {
       sparqlUpdate = new SparqlUpdateRdf4j(repository);
       sparqlQuery = new SparqlQueryRdf4j(repository);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"DELETE DATA { %s }", "DELETE WHERE { %s }", "DELETE { %1$s } WHERE { %1$s }",
+        "DELETE { %1$s } INSERT { GRAPH <https://example.org/graph/other> { %1$s } } WHERE { %1$s }"})
+    @DisplayName("a delete without a GRAPH clause removes the triple from every named graph and the default graph")
+    void update_graphLessDelete_removesFromEveryGraph(final String template) {
+      // given
+      final String triple = "<" + SUBJECT.getIRIString() + "> <" + PREDICATE.getIRIString() + "> <"
+          + OBJECT.getIRIString() + ">";
+      final GraphStoreRdf4j store = new GraphStoreRdf4j(repository);
+      store.add(GRAPH_1, singleTripleGraph());
+      store.add(GRAPH_2, singleTripleGraph());
+      store.add(GRAPH_2, valueTriple("unrelated"));
+      sparqlUpdate.update("INSERT DATA { " + triple + " }");
+
+      // when
+      sparqlUpdate.update(template.formatted(triple));
+
+      // then — only the triple that did not match is left, and what the last template inserted
+      assertThat(store.count(GRAPH_1)).isZero();
+      assertThat(store.count(GRAPH_2)).isEqualTo(1L);
+      final long inserted = store.count(RDF4JIRI.of("https://example.org/graph/other"));
+      assertThat(store.count()).isEqualTo(1L + inserted);
     }
 
     @Test
@@ -1977,6 +2061,49 @@ class DatasetRdf4jTest {
       graph
           .add(rdf.createTriple(RDF4JIRI.of("https://example.org/seed-subject"), PREDICATE, rdf.createLiteral("seed")));
       return graph;
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Backend.class)
+    @DisplayName("a transaction adding or removing a triple conflicts with a concurrent commit that changed the same"
+        + " triple (ADR-0012)")
+    void inTransaction_writeThenConcurrentCommitOfTheSameTriple_commitFailsAsConflict(final Backend backend,
+        @TempDir final Path tempDir) {
+      final Repository backendRepository = backend.create(tempDir);
+      backendRepository.init();
+      try {
+        final GraphStoreRdf4j backendStore = new GraphStoreRdf4j(backendRepository);
+        final DatasetTransactorRdf4j backendTransactor = new DatasetTransactorRdf4j(backendRepository);
+
+        assertThatThrownBy(() -> backendTransactor.inTransaction(tx -> {
+          tx.add(GRAPH_1, valueTriple("contended"));
+          runInAnotherThread(
+              () -> backendTransactor.inTransaction(other -> other.add(GRAPH_1, valueTriple("contended"))));
+          return null;
+        })).isInstanceOf(ConcurrencyConflictException.class);
+        assertThat(backendStore.count(GRAPH_1)).isEqualTo(1L);
+
+        assertThatThrownBy(() -> backendTransactor.inTransaction(tx -> {
+          tx.remove(GRAPH_1, valueTriple("contended"));
+          runInAnotherThread(
+              () -> backendTransactor.inTransaction(other -> other.remove(GRAPH_1, valueTriple("contended"))));
+          return null;
+        })).isInstanceOf(ConcurrencyConflictException.class);
+        assertThat(backendStore.count(GRAPH_1)).isZero();
+      } finally {
+        backendRepository.shutDown();
+      }
+    }
+
+    private void runInAnotherThread(final Runnable work) {
+      final Thread thread = new Thread(work);
+      thread.start();
+      try {
+        thread.join();
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new IllegalStateException(e);
+      }
     }
 
     @ParameterizedTest(name = "{0}")

@@ -11,7 +11,6 @@ import java.util.stream.Stream;
 import org.eclipse.rdf4j.model.Model;
 import org.eclipse.rdf4j.query.BooleanQuery;
 import org.eclipse.rdf4j.query.GraphQuery;
-import org.eclipse.rdf4j.query.QueryLanguage;
 import org.eclipse.rdf4j.query.QueryResults;
 import org.eclipse.rdf4j.query.TupleQuery;
 import org.eclipse.rdf4j.repository.Repository;
@@ -55,13 +54,12 @@ public class SparqlQueryRdf4j implements SparqlQuery {
   @Override
   public Stream<BindingSet> select(final String sparql, final Map<String, RDFTerm> bindings) {
     SparqlErrors.requireArguments(sparql, bindings);
-    try (RepositoryConnection conn = SparqlErrors.translating(() -> Connections.open(repository))) {
-      final TupleQuery query = SparqlErrors
-          .bound(SparqlErrors.translating(() -> conn.prepareTupleQuery(QueryLanguage.SPARQL, sparql)), bindings);
+    return Connections.using(repository, conn -> {
+      final TupleQuery query = SparqlErrors.bound(SparqlErrors.preparedSelect(conn, sparql), bindings);
       final List<org.eclipse.rdf4j.query.BindingSet> rows = SparqlErrors
           .translating(() -> QueryResults.asList(query.evaluate()));
       return rows.stream().<BindingSet>map(RDF4JBindingSet::new).toList().stream();
-    }
+    });
   }
 
   @Override
@@ -76,19 +74,21 @@ public class SparqlQueryRdf4j implements SparqlQuery {
    * {@link IllegalStateException}: a SPARQL update can store either, the port data model can
    * represent neither.</p>
    *
+   * <p>RDF4J treats a {@code DESCRIBE} as a query for a graph too, so this method evaluates one
+   * instead of rejecting it. The port does not support {@code DESCRIBE}, so do not rely on it.</p>
+   *
    * @throws IllegalStateException if the result holds an RDF 1.2 triple term or directional
    *     language string
    */
   @Override
   public ReadableGraph construct(final String sparql, final Map<String, RDFTerm> bindings) {
     SparqlErrors.requireArguments(sparql, bindings);
-    try (RepositoryConnection conn = SparqlErrors.translating(() -> Connections.open(repository))) {
-      final GraphQuery query = SparqlErrors
-          .bound(SparqlErrors.translating(() -> conn.prepareGraphQuery(QueryLanguage.SPARQL, sparql)), bindings);
+    return Connections.using(repository, conn -> {
+      final GraphQuery query = SparqlErrors.bound(SparqlErrors.preparedConstruct(conn, sparql), bindings);
       final Model model = SparqlErrors.translating(() -> QueryResults.asModel(query.evaluate()));
       RDF4JConverters.requireRDF11Terms(model);
       return RDF4JValues.toGraph(model);
-    }
+    });
   }
 
   @Override
@@ -99,10 +99,9 @@ public class SparqlQueryRdf4j implements SparqlQuery {
   @Override
   public boolean ask(final String sparql, final Map<String, RDFTerm> bindings) {
     SparqlErrors.requireArguments(sparql, bindings);
-    try (RepositoryConnection conn = SparqlErrors.translating(() -> Connections.open(repository))) {
-      final BooleanQuery query = SparqlErrors
-          .bound(SparqlErrors.translating(() -> conn.prepareBooleanQuery(QueryLanguage.SPARQL, sparql)), bindings);
+    return Connections.using(repository, conn -> {
+      final BooleanQuery query = SparqlErrors.bound(SparqlErrors.preparedAsk(conn, sparql), bindings);
       return SparqlErrors.translating(query::evaluate);
-    }
+    });
   }
 }
