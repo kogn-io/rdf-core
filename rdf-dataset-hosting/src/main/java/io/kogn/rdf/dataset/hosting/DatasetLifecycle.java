@@ -19,6 +19,11 @@ import java.util.Set;
  * resort for the end of the process; a handle still open after it points at a
  * shut-down store.</p>
  *
+ * <p>An implementation may be unable to store every {@link DatasetId}, for example because its value
+ * is too long for a file name. {@link #acquire(DatasetId)} and {@link #delete(DatasetId)} refuse such
+ * an identifier with an {@link IllegalArgumentException}, and the implementation documents its limit;
+ * no dataset can exist under it, so {@link #list()} never names it.</p>
+ *
  * <p>This port is pure <em>mechanism</em>. Any idle/TTL eviction <em>policy</em>
  * lives with the consumer, which decides when to call {@link #shutDown(DatasetId)}.
  * The on-create seeding hook is a construction concern of the backend
@@ -75,6 +80,7 @@ public interface DatasetLifecycle {
    * @param id the dataset identifier; must not be {@code null}
    * @return an open, leased handle to the dataset; never {@code null}
    * @throws NullPointerException if {@code id} is {@code null}
+   * @throws IllegalArgumentException if this implementation cannot store a dataset under {@code id}
    * @throws IllegalStateException if a failed {@link #delete(DatasetId)} left a deletion leftover
    *     that cannot be cleared away
    * @throws UncheckedIOException if the storage of the dataset cannot be read, so that it
@@ -141,6 +147,7 @@ public interface DatasetLifecycle {
    *
    * @param id the dataset identifier; must not be {@code null}
    * @throws NullPointerException if {@code id} is {@code null}
+   * @throws IllegalArgumentException if this implementation cannot store a dataset under {@code id}
    * @throws IllegalStateException if the dataset has at least one open lease
    * @throws RuntimeException if shutting the store down fails (its storage is then left
    *     untouched and unmarked), or if removing its storage fails, leaving the dataset

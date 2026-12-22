@@ -125,7 +125,10 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>The opaque {@link DatasetId} value is never used as a path. It is
  * Base64url-encoded into a single directory segment, so values such as
- * {@code "../etc"} cannot escape the storage root.</p>
+ * {@code "../etc"} cannot escape the storage root. That segment has to fit a file name of 255
+ * bytes, so a {@code PERSISTENT} lifecycle accepts ids of at most <strong>191 bytes in UTF-8</strong>
+ * (191 ASCII characters) and refuses a longer one with an {@link IllegalArgumentException}. An
+ * {@code IN_MEMORY} lifecycle has no such limit.</p>
  *
  * <p>{@link #list()} and {@link #listDeletionLeftovers()} read the ids back from the directory
  * names, and the storage root may hold directories this lifecycle did not create ({@code data},
@@ -256,6 +259,8 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
    * — see the class documentation.</p>
    *
    * @throws NullPointerException if {@code id} is {@code null}
+   * @throws IllegalArgumentException if {@code id} is longer than 191 bytes in UTF-8 and this
+   *     lifecycle is {@code PERSISTENT}
    * @throws IllegalStateException if a failed delete left a deletion leftover that could not be cleaned up
    * @throws DatasetStoreLockedException if another lifecycle, in this process or another one, holds the
    *     dataset's {@link NativeStore} open — see "One instance per storage location" above
@@ -328,6 +333,8 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
    * naming the path that could not be deleted; a failure of the store's own shutdown propagates
    * as RDF4J raised it. Either way the dataset is dropped from the cache.</p>
    *
+   * @throws IllegalArgumentException if {@code id} is longer than 191 bytes in UTF-8 and this
+   *     lifecycle is {@code PERSISTENT}
    * @throws UncheckedIOException if removing the dataset's storage fails, leaving it half gone
    */
   @Override
@@ -408,6 +415,8 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
    * so it cannot race either for the same id. A failure of the cleanup is logged at {@code ERROR}
    * and rethrown, exactly as for a failed {@link #delete(DatasetId)}, and the mark stays.</p>
    *
+   * @throws IllegalArgumentException if {@code id} is longer than 191 bytes in UTF-8 and this
+   *     lifecycle is {@code PERSISTENT}
    * @throws IllegalStateException if this instance holds the dataset open, or its directory exists
    *     without the deletion-leftover mark
    */
