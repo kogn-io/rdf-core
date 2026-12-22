@@ -503,7 +503,8 @@ Settled semantics worth knowing before consuming it:
   `sh:SPARQLTarget` and queries that call an unknown function. A term counts as
   used where it is a predicate or the type of a target, so the SHACL vocabulary
   may be part of the shapes graph. The class Javadoc of `ShaclValidationRdf4j`
-  holds the full list and what the check cannot tell.
+  holds the full list and what the check cannot tell
+  ([ADR-0030](docs/adr/0030-shapes-graph-evaluated-in-full-or-rejected.md)).
 - **RDF4J's proprietary SHACL extensions and DASH are switched off**, so
   `ValidationOptions` alone decides reasoning behaviour, and identical shapes do
   not validate differently per backend. Shapes using
