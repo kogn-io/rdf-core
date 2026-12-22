@@ -40,9 +40,9 @@ extensions have no representation in `rdf-terms`:
 A dataset hosted by `rdf-dataset-hosting-rdf4j` takes no such content in: a SPARQL
 update that would store some fails with a `SparqlEvaluationException`, whether the
 content comes from the update itself, a `LOAD`ed document or another graph, and
-`SILENT` does not hide it. A literal that names `rdf:dirLangString` but has no
-language tag is no such content: RDF4J's parser turns it into an `xsd:string`
-literal before it reaches the store. A `Repository` you bring yourself, wrapped by
+`SILENT` does not hide it. In `INSERT DATA` or a `LOAD`ed document, a literal that
+names `rdf:dirLangString` but has no language tag is not refused: RDF4J's parser
+turns it into an `xsd:string` literal before it reaches the store. A `Repository` you bring yourself, wrapped by
 `rdf-dataset-rdf4j`, is not checked: there a SPARQL update stores such content,
 and keeping it out is the caller's responsibility. The `rdf-terms`
 factories reject `rdf:dirLangString` as a plain datatype, and the RDF4J modules
