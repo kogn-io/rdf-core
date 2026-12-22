@@ -129,6 +129,16 @@ class RDFFactoryForeignTermsCrossBackendTest {
     assertThat(taken).isEqualTo(rdf.createLiteral("x"));
   }
 
+  @ParameterizedTest
+  @MethodSource("factories")
+  void aLanguageTagDecidesOverTheDatatypeBesideIt(final RDF rdf) {
+    for (final String datatype : List.of(XSD + "integer", "no-colon")) {
+      final RDFTerm taken = rdf.createTriple(S, P, new ForeignLiteral("x", new ForeignIRI(datatype), "en")).getObject();
+
+      assertThat(taken).isEqualTo(rdf.createLiteral("x", "en"));
+    }
+  }
+
   /** Terms and triples that follow the {@code hashCode} contract mix with those of either factory. */
   @ParameterizedTest
   @MethodSource("factories")

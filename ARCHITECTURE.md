@@ -325,7 +325,10 @@ public member names an RDF4J type:
   parser no base at all (`null`, not an empty string), and the parser then
   refuses a relative reference no absolute `@base` resolves as a fatal error
   with its line.
-- Foreign term implementations are accepted throughout via `RDF4JConverters`,
+- Foreign term implementations are accepted throughout via `RDF4JConverters`:
+  with RDF4J's validating value factory for the stores and `RDF4JGraph.add`, and
+  with the plain one, checking only what the `RDF` contract names, for
+  `RDF4JFactory` and for lookups and removals in an `RDF4JGraph`,
   so the adapter is a genuine portability layer rather than an RDF4J-only island
   ([ADR-0004](docs/adr/0004-converter-based-interop.md)).
 

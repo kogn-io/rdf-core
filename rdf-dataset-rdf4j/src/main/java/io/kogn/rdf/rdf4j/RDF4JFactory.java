@@ -5,7 +5,6 @@ package io.kogn.rdf.rdf4j;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 
 import org.eclipse.rdf4j.model.BNode;
 import org.eclipse.rdf4j.model.Model;
@@ -14,8 +13,8 @@ import org.eclipse.rdf4j.model.Value;
 import org.eclipse.rdf4j.model.ValueFactory;
 import org.eclipse.rdf4j.model.impl.LinkedHashModel;
 import org.eclipse.rdf4j.model.impl.SimpleValueFactory;
-import org.eclipse.rdf4j.model.vocabulary.XSD;
 
+import io.kogn.rdf.rdf4j.internal.RDF4JConverters;
 import io.kogn.rdf.terms.BlankNode;
 import io.kogn.rdf.terms.BlankNodeOrIRI;
 import io.kogn.rdf.terms.Graph;
@@ -70,7 +69,11 @@ public final class RDF4JFactory implements RDF {
 
   @Override
   public BlankNode createBlankNode(String identifier) {
-    return new RDF4JBlankNode(toBNode(identifier));
+    Objects.requireNonNull(identifier, "identifier must not be null");
+    if (identifier.isEmpty()) {
+      throw new IllegalArgumentException("BlankNode identifier must not be empty");
+    }
+    return new RDF4JBlankNode(VALUES.createBNode(identifier));
   }
 
   @Override
@@ -113,45 +116,14 @@ public final class RDF4JFactory implements RDF {
     return new RDFList(head, listGraph);
   }
 
-  /**
-   * Takes a term by value, whatever its implementation, under the rules of the {@code create*}
-   * methods. Not the job of {@code RDF4JConverters}, which converts for a store and rejects what
-   * RDF4J considers invalid.
-   */
+  /** Takes a term by value, whatever its implementation, under the rules of the {@code create*} methods. */
   static Value toValue(final RDFTerm term) {
-    Objects.requireNonNull(term, "term must not be null");
-    return switch (term) {
-    case IRI iri -> toValue(iri);
-    case BlankNode blankNode -> toBNode(blankNode.uniqueReference());
-    case Literal literal -> toValue(literal);
-    default -> throw new IllegalArgumentException("Unsupported RDFTerm type: " + term.getClass());
-    };
+    return RDF4JConverters.toRDF4JValue(term, VALUES);
   }
 
+  /** As {@link #toValue(RDFTerm)}, for an IRI. */
   static org.eclipse.rdf4j.model.IRI toValue(final IRI iri) {
-    return VALUES.createIRI(iri.getIRIString());
-  }
-
-  private static Value toValue(final Literal literal) {
-    final org.eclipse.rdf4j.model.IRI datatype = literal.getDatatype() == null
-        ? XSD.STRING
-        : toValue(literal.getDatatype());
-    final Optional<String> languageTag = literal.getLanguageTag();
-    if (languageTag.isEmpty()) {
-      return VALUES.createLiteral(literal.getLexicalForm(), datatype);
-    }
-    if (org.eclipse.rdf4j.model.vocabulary.RDF.DIRLANGSTRING.equals(datatype)) {
-      throw new IllegalArgumentException(
-          "a directional language string (rdf:dirLangString) is RDF 1.2 and has no representation in this data model");
-    }
-    return VALUES.createLiteral(literal.getLexicalForm(), languageTag.get());
-  }
-
-  private static BNode toBNode(final String identifier) {
-    Objects.requireNonNull(identifier, "identifier must not be null");
-    if (identifier.isEmpty()) {
-      throw new IllegalArgumentException("BlankNode identifier must not be empty");
-    }
-    return VALUES.createBNode(identifier);
+    Objects.requireNonNull(iri, "iri must not be null");
+    return (org.eclipse.rdf4j.model.IRI) RDF4JConverters.toRDF4JValue(iri, VALUES);
   }
 }

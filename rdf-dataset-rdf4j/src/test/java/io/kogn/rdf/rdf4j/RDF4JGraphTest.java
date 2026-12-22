@@ -15,7 +15,9 @@ import org.eclipse.rdf4j.model.impl.SimpleValueFactory;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import io.kogn.rdf.terms.BlankNodeOrIRI;
 import io.kogn.rdf.terms.IRI;
+import io.kogn.rdf.terms.RDFTerm;
 import io.kogn.rdf.terms.ReadableGraph;
 import io.kogn.rdf.terms.Triple;
 import io.kogn.rdf.terms.vocab.VocabXsd;
@@ -115,5 +117,48 @@ class RDF4JGraphTest {
 
     assertThat(list.stream()).hasSize(6).allMatch(list::contains);
     assertThat(list.toString()).contains("abc");
+  }
+
+  @Test
+  @DisplayName("a lookup or removal names a missing predicate and rejects a term the factory would not create")
+  void lookup_rejectsABrokenForeignTriple() {
+    final RDF4JGraph graph = graphWithContextualStatement();
+    final Triple withoutPredicate = foreignTriple(null);
+    final Triple relativePredicate = foreignTriple(new IRI() {
+      @Override
+      public String getIRIString() {
+        return "no-colon";
+      }
+
+      @Override
+      public String ntriplesString() {
+        return "<no-colon>";
+      }
+    });
+
+    assertThatThrownBy(() -> graph.contains(withoutPredicate)).isInstanceOf(NullPointerException.class)
+        .hasMessage("iri must not be null");
+    assertThatThrownBy(() -> graph.remove(withoutPredicate)).isInstanceOf(NullPointerException.class)
+        .hasMessage("iri must not be null");
+    assertThatThrownBy(() -> graph.contains(relativePredicate)).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  private static Triple foreignTriple(final IRI predicate) {
+    return new Triple() {
+      @Override
+      public BlankNodeOrIRI getSubject() {
+        return SUBJECT;
+      }
+
+      @Override
+      public IRI getPredicate() {
+        return predicate;
+      }
+
+      @Override
+      public RDFTerm getObject() {
+        return OBJECT;
+      }
+    };
   }
 }
