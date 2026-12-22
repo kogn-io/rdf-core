@@ -474,7 +474,11 @@ Settled semantics worth knowing before consuming it:
   `shutDownAll()` waits for a first creation that is still running, and the
   instance stays usable afterwards.
 - **The opaque `DatasetId` is Base64url-encoded into a single directory
-  segment**, so values like `"../etc"` cannot escape the storage root.
+  segment**, so values like `"../etc"` cannot escape the storage root. The mapping
+  is injective because `DatasetId` rejects malformed Unicode (unpaired surrogates).
+  A segment has to fit a file name of 255 bytes, so a `PERSISTENT` lifecycle
+  accepts ids of at most 191 bytes in UTF-8 and refuses longer ones with an
+  `IllegalArgumentException`; the port itself sets no length limit.
 
 ## SHACL validation (`rdf-shacl`, `rdf-shacl-rdf4j`)
 

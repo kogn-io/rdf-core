@@ -36,4 +36,18 @@ class DatasetIdTest {
   void idsWithTheSameValueAreEqual() {
     assertThat(new DatasetId("dataset-1")).isEqualTo(new DatasetId("dataset-1"));
   }
+
+  @Test
+  void unpairedSurrogateIsRejected() {
+    // UTF-8 has no encoding for either of these; a lenient encoder replaces both by '?', so that the two
+    // distinct ids would come out as one
+    assertThatThrownBy(() -> new DatasetId("a\uD800b")).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new DatasetId("a\uDC00b")).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new DatasetId("a\uDC00\uD800b")).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void surrogatePairIsAccepted() {
+    assertThat(new DatasetId("a\uD83D\uDE00b").value()).isEqualTo("a\uD83D\uDE00b");
+  }
 }
