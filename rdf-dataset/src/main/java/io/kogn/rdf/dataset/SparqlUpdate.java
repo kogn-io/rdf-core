@@ -55,7 +55,8 @@ import io.kogn.rdf.terms.RDFTerm;
  * refuses it: the update fails with a {@link SparqlEvaluationException}, even where it is marked
  * {@code SILENT}. A store the caller supplies is not checked, and keeping it within the data model
  * is the caller's responsibility. Reading such content back through
- * {@link GraphStore#snapshot(io.kogn.rdf.terms.IRI)}, {@link DatasetTx#match} or {@link SparqlQuery} fails with an {@link IllegalStateException};
+ * {@link GraphStore#snapshot(io.kogn.rdf.terms.IRI)}, {@link DatasetTx#match} or
+ * {@link SparqlQuery} fails with an {@link IllegalStateException};
  * {@link DatasetExport} writes it out as it is. An update can also remove it again, by naming it
  * ({@code DELETE DATA}) or by a pattern that matches it ({@code DELETE WHERE}).</p>
  */
