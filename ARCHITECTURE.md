@@ -435,10 +435,12 @@ Settled semantics worth knowing before consuming it:
   more methods on `DatasetLifecycle` because clearing up a deletion leftover is
   maintenance, not working with a dataset, and a consumer that never runs
   maintenance never sees it.
-- **Storage that cannot be determined fails, it is not guessed.** `list()` and
-  `acquire` throw `UncheckedIOException` when the storage root or a dataset's
-  deletion mark cannot be read, rather than treat an unreadable directory as
-  new or as free of a deletion leftover. `list()` skips directories under the storage root
+- **Storage that cannot be determined fails, it is not guessed.** Every operation that
+  looks at the storage — `list`, `listDeletionLeftovers`, `acquire`, `delete`,
+  `clearDeletionLeftover` — throws `UncheckedIOException` when it cannot tell
+  whether the storage root, a dataset's directory or its deletion mark exists,
+  rather than take what it cannot examine for absent: a `delete` that returns has
+  left nothing behind, and a listing that returns is complete. `list()` skips directories under the storage root
   that are not datasets (strict UTF-8 decoding, `DatasetId` validation and a
   round trip back to the directory name); a foreign directory whose name
   happens to be a valid encoded id is still listed, a documented limit.

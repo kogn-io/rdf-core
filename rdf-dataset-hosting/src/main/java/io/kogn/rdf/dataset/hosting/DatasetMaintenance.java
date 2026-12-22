@@ -63,7 +63,8 @@ public interface DatasetMaintenance {
    * @throws NullPointerException if {@code id} is {@code null}
    * @throws IllegalArgumentException if this implementation cannot store a dataset under {@code id}
    * @throws IllegalStateException if {@code id} names an intact dataset
-   * @throws RuntimeException if clearing the leftover fails
+   * @throws RuntimeException if clearing the leftover fails, or if it cannot be determined what is
+   *     stored under {@code id}
    */
   DatasetCleanupOutcome clearDeletionLeftover(DatasetId id);
 }

@@ -1403,6 +1403,116 @@ class DatasetLifecycleRdf4jTest {
       assertThat(seeded).hasValue(1);
     }
 
+    @Test
+    @DisplayName("deleting a dataset whose own directory cannot be searched fails, and the data stays accounted for")
+    void delete_unsearchableDatasetDirectory_fails() throws Exception {
+      final Path root = tmp.resolve("stores");
+      final DatasetId id = new DatasetId("unsearchable");
+      persistedDataset(root, id);
+      final DatasetLifecycleRdf4j lc = persistent(root); // nothing cached, as after a restart
+
+      withPermissions(onlyChild(root), "rw-------",
+          () -> assertThatThrownBy(() -> lc.delete(id)).isInstanceOf(UncheckedIOException.class));
+
+      assertThat(lc.list()).doesNotContain(id);
+      assertThat(lc.listDeletionLeftovers()).containsExactly(id);
+      lc.delete(id); // the retry goes through once the permissions are back
+      assertThat(root).isEmptyDirectory();
+    }
+
+    @Test
+    @DisplayName("deleting a dataset under a storage root that cannot be searched fails instead of reporting success")
+    void delete_unsearchableStorageRoot_fails() throws Exception {
+      final Path root = tmp.resolve("stores");
+      final DatasetId id = new DatasetId("below-unsearchable");
+      persistedDataset(root, id);
+      final DatasetLifecycleRdf4j lc = persistent(root);
+
+      withPermissions(root, "rw-------",
+          () -> assertThatThrownBy(() -> lc.delete(id)).isInstanceOf(UncheckedIOException.class));
+
+      assertThat(lc.list()).doesNotContain(id);
+      assertThat(lc.listDeletionLeftovers()).containsExactly(id);
+      lc.delete(id);
+      assertThat(root).isEmptyDirectory();
+    }
+
+    @Test
+    @DisplayName("both listings fail when an entry of the storage root cannot be examined")
+    void listings_unsearchableStorageRoot_fail() throws Exception {
+      final Path root = tmp.resolve("stores");
+      persistedDataset(root, new DatasetId("unexaminable"));
+      final DatasetLifecycleRdf4j lc = persistent(root);
+
+      withPermissions(root, "r--------", () -> {
+        assertThatThrownBy(lc::list).isInstanceOf(UncheckedIOException.class);
+        assertThatThrownBy(lc::listDeletionLeftovers).isInstanceOf(UncheckedIOException.class);
+      });
+    }
+
+    @Test
+    @DisplayName("everything fails when it cannot be told whether the storage root exists")
+    void undeterminableStorageRoot_failsEverywhere() throws Exception {
+      final Path parent = Files.createDirectory(tmp.resolve("parent"));
+      final Path root = parent.resolve("stores");
+      final DatasetId id = new DatasetId("out-of-sight");
+      persistedDataset(root, id);
+      final DatasetLifecycleRdf4j lc = persistent(root);
+
+      withPermissions(parent, "rw-------", () -> {
+        assertThatThrownBy(lc::list).isInstanceOf(UncheckedIOException.class);
+        assertThatThrownBy(lc::listDeletionLeftovers).isInstanceOf(UncheckedIOException.class);
+        assertThatThrownBy(() -> lc.acquire(id)).isInstanceOf(UncheckedIOException.class);
+        assertThatThrownBy(() -> lc.clearDeletionLeftover(id)).isInstanceOf(UncheckedIOException.class);
+        assertThatThrownBy(() -> lc.delete(id)).isInstanceOf(UncheckedIOException.class);
+      });
+    }
+
+    @Test
+    @DisplayName("a foreign entry that cannot be examined does not make the listings fail")
+    void listings_unexaminableForeignEntry_isSkipped() throws Exception {
+      final Path root = tmp.resolve("stores");
+      final DatasetId id = new DatasetId("own");
+      persistedDataset(root, id);
+      final Path foreign = Files.createDirectory(root.resolve("lost+found"));
+      final DatasetLifecycleRdf4j lc = persistent(root);
+
+      withPermissions(foreign, "---------", () -> {
+        assertThat(lc.list()).containsExactly(id);
+        assertThat(lc.listDeletionLeftovers()).isEmpty();
+      });
+    }
+
+    @Test
+    @DisplayName("without a storage root there is nothing to list and nothing to delete")
+    void absentStorageRoot_isEmpty() {
+      final DatasetLifecycleRdf4j lc = persistent(tmp.resolve("never-created"));
+
+      assertThat(lc.list()).isEmpty();
+      assertThat(lc.listDeletionLeftovers()).isEmpty();
+      assertThatCode(() -> lc.delete(new DatasetId("unknown"))).doesNotThrowAnyException();
+    }
+
+    private void persistedDataset(final Path root, final DatasetId id) {
+      final DatasetLifecycleRdf4j creator = persistent(root);
+      creator.acquire(id).close();
+      creator.shutDownAll();
+    }
+
+    /** Runs {@code action} while {@code directory} has {@code permissions}; skipped where these bind nobody. */
+    private static void withPermissions(final Path directory, final String permissions, final Runnable action)
+        throws IOException {
+      final Set<PosixFilePermission> original = Files.getPosixFilePermissions(directory);
+      Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString(permissions));
+      try {
+        assumeFalse(Files.isExecutable(directory), "running with privileges that ignore directory permissions");
+
+        action.run();
+      } finally {
+        Files.setPosixFilePermissions(directory, original);
+      }
+    }
+
     private static Path onlyChild(final Path root) throws IOException {
       try (Stream<Path> children = Files.list(root)) {
         return children.filter(Files::isDirectory).findFirst().orElseThrow();

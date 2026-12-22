@@ -335,7 +335,8 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
    *
    * @throws IllegalArgumentException if {@code id} is longer than 191 bytes in UTF-8 and this
    *     lifecycle is {@code PERSISTENT}
-   * @throws UncheckedIOException if removing the dataset's storage fails, leaving it half gone
+   * @throws UncheckedIOException if removing the dataset's storage fails, leaving it half gone, or if
+   *     it cannot be determined whether there is any storage to remove
    */
   @Override
   public void delete(final DatasetId id) {
@@ -377,8 +378,8 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
    * the deletion-leftover mark are left out — see the class documentation for what that
    * does, and does not, promise about {@link #acquire(DatasetId)}.</p>
    *
-   * @throws UncheckedIOException if the storage root cannot be listed, or if whether an
-   *     id's storage carries the deletion-leftover mark cannot be determined
+   * @throws UncheckedIOException if the storage root cannot be listed, or if an id's storage
+   *     cannot be examined, so that it is unknown whether it carries the deletion-leftover mark
    */
   @Override
   public Set<DatasetId> list() {
@@ -419,6 +420,8 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
    *     lifecycle is {@code PERSISTENT}
    * @throws IllegalStateException if this instance holds the dataset open, or its directory exists
    *     without the deletion-leftover mark
+   * @throws UncheckedIOException if the cleanup fails, or if the state of the dataset's storage
+   *     cannot be determined
    */
   @Override
   public DatasetCleanupOutcome clearDeletionLeftover(final DatasetId id) {

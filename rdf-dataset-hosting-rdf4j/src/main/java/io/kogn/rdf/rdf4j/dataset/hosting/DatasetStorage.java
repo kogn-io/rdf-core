@@ -12,13 +12,17 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Base64;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import io.kogn.rdf.dataset.hosting.DatasetId;
@@ -47,6 +51,14 @@ import lombok.extern.slf4j.Slf4j;
  * file identifies a directory as a dataset, so a foreign directory whose name happens to be a
  * validly encoded id (such as {@code Zm9v}, the encoding of {@code foo}) is taken for that
  * dataset.</p>
+ *
+ * <h2>What cannot be determined</h2>
+ *
+ * <p>Whether something exists has three answers: yes, no, and "cannot be told" (a directory above it
+ * may not be searched, the disk fails). {@link Files#exists} and {@link Files#isDirectory} answer
+ * {@code false} to the third, which would report stored data as deleted or leave it out of a listing.
+ * Every existence check here therefore goes through {@link #attributesOf(Path)}, which fails with an
+ * {@link UncheckedIOException} instead.</p>
  *
  * <h2>Deletion leftover</h2>
  *
@@ -120,9 +132,10 @@ class DatasetStorage {
    *
    * @param id the dataset id
    * @return whether the directory exists
+   * @throws UncheckedIOException if that cannot be determined
    */
   boolean hasDirectory(final DatasetId id) {
-    return Files.exists(directoryOf(id).toPath());
+    return attributesOf(directoryOf(id).toPath()).isPresent();
   }
 
   /**
@@ -136,7 +149,7 @@ class DatasetStorage {
    */
   boolean isNew(final DatasetId id) {
     final Path path = directoryOf(id).toPath();
-    if (Files.notExists(path)) {
+    if (attributesOf(path).isEmpty()) {
       return true;
     }
     try (Stream<Path> entries = Files.list(path)) {
@@ -152,21 +165,22 @@ class DatasetStorage {
    * Deletion leftovers are included.
    *
    * @return the ids found; never {@code null}
-   * @throws UncheckedIOException if the storage root cannot be listed
+   * @throws UncheckedIOException if the storage root cannot be listed or an entry named like a
+   *     dataset cannot be examined
    */
   Set<DatasetId> listDatasets() {
-    final Set<DatasetId> result = new HashSet<>();
-    if (Files.isDirectory(root)) {
-      try (Stream<Path> entries = Files.list(root)) {
-        entries.filter(Files::isDirectory)
-            .map(p -> decodeSegment(p.getFileName().toString()))
-            .filter(Objects::nonNull)
-            .forEach(result::add);
-      } catch (final IOException e) {
-        throw new UncheckedIOException("failed to list datasets under " + root, e);
-      }
+    if (attributesOf(root).isEmpty()) {
+      return Set.of(); // nothing was ever created under it
     }
-    return result;
+    try (Stream<Path> entries = Files.list(root)) {
+      // the name is checked first: a foreign entry is not this class's business, readable or not
+      return entries.map(p -> decodeSegment(p.getFileName().toString()))
+          .filter(Objects::nonNull)
+          .filter(id -> attributesOf(directoryOf(id).toPath()).filter(BasicFileAttributes::isDirectory).isPresent())
+          .collect(Collectors.toSet());
+    } catch (final IOException e) {
+      throw new UncheckedIOException("failed to list datasets under " + root, e);
+    }
   }
 
   /**
@@ -179,17 +193,7 @@ class DatasetStorage {
    */
   Set<DatasetId> listDeletionLeftovers() {
     final Set<DatasetId> result = new HashSet<>(inProcessDeletionLeftovers);
-    if (Files.isDirectory(root)) {
-      try (Stream<Path> entries = Files.list(root)) {
-        entries.filter(Files::isDirectory)
-            .filter(DatasetStorage::carriesDeletionMarker)
-            .map(p -> decodeSegment(p.getFileName().toString()))
-            .filter(Objects::nonNull)
-            .forEach(result::add);
-      } catch (final IOException e) {
-        throw new UncheckedIOException("failed to list deletion leftovers under " + root, e);
-      }
-    }
+    listDatasets().stream().filter(this::hasDeletionLeftover).forEach(result::add);
     return result;
   }
 
@@ -221,13 +225,13 @@ class DatasetStorage {
    */
   void deleteOrMarkDeletionLeftover(final DatasetId id) {
     final Path dir = directoryOf(id).toPath();
-    if (Files.isDirectory(dir)) {
-      // written before the walk starts (not inside deleteDirectory, which a test replaces
-      // wholesale) so the mark is unconditional; the walk removes it again along with the
-      // rest of the directory on success.
-      writeDeletionMarker(id, dir);
-    }
     try {
+      if (attributesOf(dir).filter(BasicFileAttributes::isDirectory).isPresent()) {
+        // written before the walk starts (not inside deleteDirectory, which a test replaces
+        // wholesale) so the mark is unconditional; the walk removes it again along with the
+        // rest of the directory on success.
+        writeDeletionMarker(id, dir);
+      }
       deleteDirectory(id);
     } catch (final RuntimeException e) {
       inProcessDeletionLeftovers.add(id);
@@ -253,11 +257,12 @@ class DatasetStorage {
    * siblings it happens to sort into.</p>
    *
    * @param id the dataset id
-   * @throws UncheckedIOException if a path cannot be deleted
+   * @throws UncheckedIOException if a path cannot be deleted, or if it cannot be determined whether
+   *     the directory exists
    */
   void deleteDirectory(final DatasetId id) {
     final Path dir = directoryOf(id).toPath();
-    if (!Files.exists(dir)) {
+    if (attributesOf(dir).isEmpty()) {
       return;
     }
     try (Stream<Path> walk = Files.walk(dir)) {
@@ -294,19 +299,28 @@ class DatasetStorage {
 
   /**
    * Whether the dataset directory {@code dir} carries the {@value #DELETION_MARKER_FILE_NAME}
-   * marker. Unlike a bare {@link Files#exists}, which answers {@code false} when it cannot tell,
-   * this fails if the marker's presence cannot be determined — a listing must not drop an id it
-   * could not check.
+   * marker.
+   *
+   * @throws UncheckedIOException if that cannot be determined
    */
   private static boolean carriesDeletionMarker(final Path dir) {
-    final Path marker = dir.resolve(DELETION_MARKER_FILE_NAME);
-    if (Files.exists(marker)) {
-      return true;
+    return attributesOf(dir.resolve(DELETION_MARKER_FILE_NAME)).isPresent();
+  }
+
+  /**
+   * The attributes of {@code path}, or empty if nothing exists there; the one existence check of this
+   * class, see "What cannot be determined" in the class documentation.
+   *
+   * @throws UncheckedIOException if it cannot be determined whether {@code path} exists
+   */
+  private static Optional<BasicFileAttributes> attributesOf(final Path path) {
+    try {
+      return Optional.of(Files.readAttributes(path, BasicFileAttributes.class));
+    } catch (final NoSuchFileException e) {
+      return Optional.empty();
+    } catch (final IOException e) {
+      throw new UncheckedIOException("cannot tell whether " + path + " exists", e);
     }
-    if (Files.notExists(marker)) {
-      return false;
-    }
-    throw new UncheckedIOException(new IOException("cannot tell whether " + marker + " exists"));
   }
 
   /**
