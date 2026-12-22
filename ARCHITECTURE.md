@@ -525,11 +525,15 @@ Settled semantics worth knowing before consuming it:
   graph naming its shapes graph is also the shapes graph. In the data graph the
   triple is plain data and stays. `owl:imports` is not followed.
 - **The number of results is not capped.** RDF4J caps results at 1000 per constraint by
-  default; the adapter lifts that cap and the total one. One gap remains: where
-  two focus nodes reach the same value node, RDF4J can report a result of certain
-  nested shapes for one of them only, and inside `sh:qualifiedValueShape` that can
-  even make the report conform. The class Javadoc names the shapes. The price is
-  memory: a run over badly broken data holds every result at once.
+  default; the adapter lifts that cap and the total one. The price
+  is memory: a run over badly broken data holds every result at once.
+- **A report can conform although the data does not, where two focus nodes share a
+  value node.** RDF4J can lose the result for one of them if a property shape
+  checks its value nodes by further property shapes, which ordinary shapes do.
+  Inside `sh:or` or `sh:qualifiedValueShape` the report can then conform wrongly;
+  elsewhere it lacks a result, and inside `sh:not` it can hold a violation that is
+  none. The defect depends on the data, so such shapes are not rejected; the class
+  Javadoc has an example.
 - **Validation opens no network connection.** A shapes graph may come from an
   untrusted source, so a SPARQL query in it that holds a `SERVICE` call ends the run
   with `ShaclValidationException` before any part of the query is evaluated. The

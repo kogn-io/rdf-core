@@ -80,9 +80,9 @@ import io.kogn.rdf.terms.SimpleRdf;
  *   <li>a {@code sh:sparql} query on a property shape that uses the variable {@code PATH} in any
  *       spelling but {@code $PATH} between two spaces, the only one RDF4J replaces by the path;
  *       {@code ?PATH}, the same variable in SPARQL, would stay unbound and match any predicate;</li>
- *   <li>a {@code sh:SPARQLTarget} query that can return a row without {@code ?this}, because it does
- *       not project the variable or binds it only in an {@code OPTIONAL} or in one branch of a
- *       {@code UNION}; RDF4J would report on nodes that are no target;</li>
+ *   <li>a {@code sh:SPARQLTarget} query that does not project {@code ?this}, or binds it only in an
+ *       {@code OPTIONAL} or in one branch of a {@code UNION}, directly or as a copy of such a variable;
+ *       for a row without {@code ?this} RDF4J would report on nodes that are no target;</li>
  *   <li>{@code sh:node} with a property shape, i.e. a shape that has a {@code sh:path}, as its value.
  *       SHACL wants a node shape there, and RDF4J would ignore the path. To follow it, use
  *       {@code sh:property};</li>
@@ -126,12 +126,25 @@ import io.kogn.rdf.terms.SimpleRdf;
  *   <li>SPARQL queries are evaluated as RDF4J does with {@code $this} and {@code $currentShape}
  *       bound. The restrictions SHACL puts on them (no {@code MINUS}, no {@code VALUES}, subqueries
  *       returning {@code $this}, no assignment to it) are not checked.</li>
- *   <li>RDF4J can lose a result where two focus nodes reach the same value node. It then reports the
- *       result for one of them only. Known cases are a property shape nested in the {@code sh:and} or
- *       {@code sh:or} of another property shape, and {@code sh:node} with a closed shape that has a
- *       {@code sh:property}. Usually the report still does not conform, as the other result is there;
- *       inside a {@code sh:qualifiedValueShape} the lost result can make it conform. Such shapes are
- *       common and mostly evaluated correctly, so they are not rejected.</li>
+ *   <li><strong>A report can conform although the data does not, where two focus nodes share a value
+ *       node.</strong> RDF4J can lose the result for one of the two if a property shape checks its
+ *       value nodes by further property shapes, through {@code sh:property}, {@code sh:node},
+ *       {@code sh:and} or {@code sh:or}. Ordinary shapes do that. Example:
+ *       {@code sh:or ( [ sh:path ex:addr ; sh:property [ sh:path ex:city ; sh:minCount 1 ] ]
+ *       [ sh:path ex:mail ; sh:minCount 1 ] )}, and two persons share an address without a city. If
+ *       only the first has an e-mail address, the report conforms, although the second violates the
+ *       shape. The same can happen inside {@code sh:qualifiedValueShape}. Outside such constructs the
+ *       report usually still does not conform, but lacks the result for one of the focus nodes. Inside
+ *       {@code sh:not} the lost result can turn into a violation that is none. The defect depends on
+ *       the data and most such shapes graphs are evaluated correctly, so they are not rejected.</li>
+ *   <li>A {@code sh:SPARQLTarget} query that computes {@code ?this} is accepted, though the expression
+ *       can fail for a row, such as {@code BIND(IRI(?v) AS ?this)} for a value that makes no IRI, or
+ *       an aggregate like {@code MAX} over no match. For a row left without {@code ?this} that way,
+ *       RDF4J reports on nodes that are no target, or the validation ends in a
+ *       {@link ShaclValidationException}. Conversely, a {@code FILTER} is not taken into account: a
+ *       query that binds {@code ?this} in an {@code OPTIONAL} and then drops the other rows by
+ *       {@code FILTER(BOUND(?this))} is rejected, though valid. Bind {@code ?this} outside the
+ *       {@code OPTIONAL} instead.</li>
  *   <li>{@code owl:imports} is not followed, as described under "Shapes-graph links". That includes
  *       the prefixes of a query: only what the ontology named by {@code sh:prefixes} declares itself
  *       with {@code sh:declare} counts. A prefix it merely imports is unknown, and the query is
@@ -155,8 +168,9 @@ import io.kogn.rdf.terms.SimpleRdf;
  * <p>RDF4J caps the validation results it reports, by default at 1000 per constraint. This
  * adapter lifts both the per-constraint and the total cap, so {@link ShaclReport#results()}
  * lists every result RDF4J finds: a data graph with 1500 violations of one constraint yields 1500
- * results. The ones it loses on a shared value node are described above. The report grows with the number of violations; a caller validating large,
- * possibly very broken data holds all of them in memory at once.</p>
+ * results. The ones it loses on a shared value node are described above. The report grows with the
+ * number of violations; a caller validating large, possibly very broken data holds all of them in
+ * memory at once.</p>
  *
  * <h2>Where RDFS axioms may live</h2>
  *

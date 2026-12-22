@@ -33,10 +33,12 @@ that use them are now rejected instead of ignored.
 
 - Breaking: a shapes graph that conformed only because a construct was ignored
   now raises an exception.
-- "In full" is about constructs, so a known defect of the backend remains. RDF4J can
-  lose a result where two focus nodes share a value node, for a property shape
-  nested in `sh:and` or `sh:or` and for `sh:node` with a closed shape. Within
-  `sh:qualifiedValueShape` the report can then conform wrongly. Rejecting these
+- "In full" is about constructs, so a known defect of the backend remains: a report
+  can conform although the data does not, where two focus nodes share a value node.
+  RDF4J can lose the result for one of them if a property shape checks its value
+  nodes by further property shapes, which ordinary shapes do. Inside `sh:or` or
+  `sh:qualifiedValueShape` the report can then conform wrongly; elsewhere it lacks a
+  result, and inside `sh:not` it can hold a violation that is none. Rejecting these
   shapes would hit many common shapes graphs that are evaluated correctly.
 - The positive list follows the backend. An RDF4J upgrade that evaluates more, or
   a new SHACL version with new terms, needs an update of the list; until then

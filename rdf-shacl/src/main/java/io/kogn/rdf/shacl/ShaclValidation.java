@@ -26,8 +26,9 @@ import io.kogn.rdf.terms.ReadableGraph;
  * rejects is part of its implementation's documentation.</p>
  *
  * <p>This is a promise about constructs, not about defects of a backend: one that evaluates a
- * construct can still get a result wrong for particular data. An implementation that knows of such a
- * case names it in its documentation.</p>
+ * construct can still get it wrong for particular data, so that a report conforms although the data
+ * does not, or lacks a result, or holds one that is no violation. An implementation that knows of
+ * such a case names it in its documentation.</p>
  *
  * <p>Terms that ask for no validation are accepted: non-validating properties such as
  * {@code sh:name} or {@code sh:order}, and declarations nothing uses. A predicate outside the SHACL
