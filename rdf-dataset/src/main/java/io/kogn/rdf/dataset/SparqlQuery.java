@@ -41,10 +41,13 @@ import io.kogn.rdf.terms.ReadableGraph;
  *
  * <p>A valid query of another form than the operation runs — an {@code ASK} handed to
  * {@link #select}, say — is a defect of the call as well and an {@link IllegalArgumentException},
- * raised before anything is evaluated. An update handed to a query operation is no query at all
- * and a {@link MalformedSparqlException}. {@code DESCRIBE} is not supported; {@link #select} and
- * {@link #ask} reject it as another form, while a backend that treats it as a query for a graph
- * may evaluate one handed to {@link #construct}.</p>
+ * raised before anything is evaluated, provided the backend parses the query on this side. A
+ * backend that only passes the string on to a remote endpoint learns of a wrong form, as of a
+ * syntax error, from the endpoint's answer, and may report either as a
+ * {@link SparqlEvaluationException}; its implementation says so. An update handed to a query
+ * operation is no query at all and a {@link MalformedSparqlException}. {@code DESCRIBE} is not
+ * supported; {@link #select} and {@link #ask} reject it as another form, while a backend that
+ * treats it as a query for a graph may evaluate one handed to {@link #construct}.</p>
  *
  * <p>A store that cannot be opened for the call — shut down, locked, on a broken medium — is a
  * {@link DatasetStorageException}, as on every other port of this package: no query has run. A
@@ -97,7 +100,8 @@ public interface SparqlQuery {
    * @throws NullPointerException if {@code sparql} or {@code bindings} is {@code null}, or
    *     {@code bindings} holds a {@code null} name or value
    * @throws IllegalArgumentException if {@code sparql} is empty or blank, or is a valid query but
-   *     not a {@code SELECT}
+   *     not a {@code SELECT}, or the backend rejects a term of {@code bindings} (see
+   *     {@link GraphStore})
    * @throws MalformedSparqlException if the SPARQL string is syntactically invalid
    * @throws SparqlEvaluationException if the SPARQL string is well-formed but the backend fails
    *     while evaluating it
@@ -142,7 +146,8 @@ public interface SparqlQuery {
    * @throws NullPointerException if {@code sparql} or {@code bindings} is {@code null}, or
    *     {@code bindings} holds a {@code null} name or value
    * @throws IllegalArgumentException if {@code sparql} is empty or blank, or is a valid query but
-   *     not a {@code CONSTRUCT}
+   *     not a {@code CONSTRUCT}, or the backend rejects a term of {@code bindings} (see
+   *     {@link GraphStore})
    * @throws MalformedSparqlException if the SPARQL string is syntactically invalid
    * @throws SparqlEvaluationException if the SPARQL string is well-formed but the backend fails
    *     while evaluating it
@@ -187,7 +192,8 @@ public interface SparqlQuery {
    * @throws NullPointerException if {@code sparql} or {@code bindings} is {@code null}, or
    *     {@code bindings} holds a {@code null} name or value
    * @throws IllegalArgumentException if {@code sparql} is empty or blank, or is a valid query but
-   *     not an {@code ASK}
+   *     not an {@code ASK}, or the backend rejects a term of {@code bindings} (see
+   *     {@link GraphStore})
    * @throws MalformedSparqlException if the SPARQL string is syntactically invalid
    * @throws SparqlEvaluationException if the SPARQL string is well-formed but the backend fails
    *     while evaluating it

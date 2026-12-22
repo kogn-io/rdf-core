@@ -92,7 +92,8 @@ public interface SparqlUpdate {
    *     {@link #update(String)}
    * @throws NullPointerException if {@code sparql} or {@code bindings} is {@code null}, or
    *     {@code bindings} holds a {@code null} name or value
-   * @throws IllegalArgumentException if {@code sparql} is empty or blank
+   * @throws IllegalArgumentException if {@code sparql} is empty or blank, or the backend
+   *     rejects a term of {@code bindings} (see {@link GraphStore})
    * @throws MalformedSparqlException if the SPARQL string is syntactically invalid
    * @throws SparqlEvaluationException if the SPARQL string is well-formed but the backend fails
    *     while evaluating it

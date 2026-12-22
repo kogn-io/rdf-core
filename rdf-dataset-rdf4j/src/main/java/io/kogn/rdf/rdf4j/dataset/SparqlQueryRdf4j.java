@@ -29,6 +29,15 @@ import io.kogn.rdf.terms.ReadableGraph;
  * immediately after execution, following the same pattern as
  * {@link SparqlUpdateRdf4j}. Results are materialised before the connection is
  * closed so that the caller never holds open store resources.</p>
+ *
+ * <p><strong>Limit: a repository that does not parse the query itself.</strong> A syntax error and
+ * a query of the wrong form are recognized while RDF4J prepares the query. A
+ * {@code SailRepository}, over a {@code MemoryStore} or a {@code NativeStore} for instance, parses
+ * it there. A repository for a remote endpoint, such as RDF4J's {@code SPARQLRepository}, does not:
+ * the query is sent as it is, and what the endpoint answers surfaces as RDF4J reports it, for a
+ * query of the wrong form as a {@link io.kogn.rdf.dataset.SparqlEvaluationException}. This class
+ * does not parse the query a second time to close that gap; it would refuse the syntax extensions
+ * of an endpoint.</p>
  */
 public class SparqlQueryRdf4j implements SparqlQuery {
 

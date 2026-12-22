@@ -299,8 +299,11 @@ public member names an RDF4J type:
   store-agnostic — hand them an initialized `Repository` from anywhere and they
   work. They never initialize it themselves: on a repository that is shut down
   (or was never initialized) every operation fails with a
-  `DatasetStorageException` instead of starting the store again. They do not build a store; assembling one
-  is the hosting adapter's job (below).
+  `DatasetStorageException` instead of starting the store again. A query of the
+  wrong form is told apart from a failed evaluation only where the `Repository`
+  parses a query while preparing it, as every `SailRepository` does; a
+  `SPARQLRepository` sends it to its endpoint unparsed. The adapters do not
+  build a store; assembling one is the hosting adapter's job (below).
 - `DatasetExportRdf4j` streams: `RepositoryConnection#export` feeds a `Rio`
   writer that writes straight to the caller's stream, so no intermediate `Model`
   is built and a dataset larger than memory can still be dumped. The four writer

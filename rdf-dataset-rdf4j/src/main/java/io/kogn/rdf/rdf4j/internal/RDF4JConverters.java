@@ -10,6 +10,7 @@ import org.eclipse.rdf4j.model.Statement;
 import org.eclipse.rdf4j.model.Value;
 import org.eclipse.rdf4j.model.impl.SimpleValueFactory;
 import org.eclipse.rdf4j.model.util.Values;
+import org.eclipse.rdf4j.model.vocabulary.RDF;
 
 import io.kogn.rdf.terms.BlankNode;
 import io.kogn.rdf.terms.BlankNodeOrIRI;
@@ -77,6 +78,9 @@ public final class RDF4JConverters {
    * @throws NullPointerException if {@code term} is {@code null} — checked explicitly so the
    *     failure names the violated precondition, rather than surfacing as a bare NPE out of
    *     {@code term.getClass()} on the unreachable fallback below
+   * @throws IllegalArgumentException if RDF4J rejects the term, or a foreign literal carries the
+   *     datatype {@code rdf:dirLangString}, with or without a language tag: its direction is not
+   *     part of the term interface and would be lost
    */
   public static Value toRDF4JValue(RDFTerm term) {
     Objects.requireNonNull(term, "term must not be null");
@@ -85,6 +89,7 @@ public final class RDF4JConverters {
     }
     if (term instanceof Literal) {
       Literal lit = (Literal) term;
+      rejectDirLangString(lit);
       if (lit.getLanguageTag().isPresent()) {
         return Values.literal(lit.getLexicalForm(), lit.getLanguageTag().get());
       }
@@ -98,6 +103,13 @@ public final class RDF4JConverters {
       return Values.bnode(((BlankNode) term).uniqueReference());
     }
     throw new IllegalArgumentException("Unsupported RDFTerm type: " + term.getClass());
+  }
+
+  private static void rejectDirLangString(Literal literal) {
+    if (literal.getDatatype() != null && RDF.DIRLANGSTRING.stringValue().equals(literal.getDatatype().getIRIString())) {
+      throw new IllegalArgumentException(
+          "RDF 1.2 directional language string is not supported by the port data model (" + RDF.DIRLANGSTRING + ")");
+    }
   }
 
   /**

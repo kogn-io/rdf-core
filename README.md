@@ -38,9 +38,10 @@ extensions have no representation in `rdf-terms`:
 - directional language strings (`"…"@en--ltr`, `rdf:dirLangString`).
 
 A backend store may still accept such content. Keeping it out of the store is
-the caller's responsibility, not something the ports check on write; each
-implementation states what it enforces when it meets some. The `rdf-terms`
-factories reject `rdf:dirLangString` as a plain datatype. The read paths that
+the caller's responsibility: the ports do not check what a SPARQL update stores;
+each implementation states what it enforces when it meets some. The `rdf-terms`
+factories reject `rdf:dirLangString` as a plain datatype, and the RDF4J modules
+reject a foreign `Literal` that carries it, wherever one is handed in. The read paths that
 convert into the data model — `GraphStore#snapshot`, `SparqlQuery#select` and
 `#construct`, the same operations on `DatasetTx`, and `DatasetTx#match` — reject
 either extension with an `IllegalStateException`; `GraphImport` rejects a

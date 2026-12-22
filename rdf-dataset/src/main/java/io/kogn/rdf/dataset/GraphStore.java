@@ -34,7 +34,9 @@ import io.kogn.rdf.terms.ReadableGraph;
  * little more than RDF 1.1 requires, a backend may check more. The RDF4J backend, for one,
  * rejects an IRI it cannot parse (a space, one of {@code <>"{}|^`}, a second {@code #}), a
  * literal whose lexical form is not valid for its datatype (an ill-typed literal, legal in
- * RDF 1.1, such as {@code "abc"^^xsd:integer}) and an invalid language tag. Such a term is a
+ * RDF 1.1, such as {@code "abc"^^xsd:integer}) and an invalid language tag. It also rejects a
+ * literal of a foreign implementation that carries the RDF 1.2 datatype
+ * {@code rdf:dirLangString}, which the data model has no term for. Such a term is a
  * defect of the call, not a failure of the store: it is reported as an
  * {@link IllegalArgumentException}, and a writing operation reports it before it writes the
  * first triple of the call.</p>
@@ -60,7 +62,8 @@ public interface GraphStore {
    * @throws NullPointerException if {@code namedGraph} or {@code triples} is {@code null}
    * @throws IllegalArgumentException if the backend rejects {@code namedGraph} or a term of
    *     {@code triples}; nothing of the call is written then
-   * @throws DatasetStorageException if the backend fails while carrying out the operation
+   * @throws DatasetStorageException if the backend fails while carrying out the operation, or the
+   *     store cannot be closed after it succeeded, in which case the change has been applied
    */
   long add(IRI namedGraph, ReadableGraph triples);
 
@@ -83,7 +86,8 @@ public interface GraphStore {
    * @throws NullPointerException if {@code namedGraph} or {@code triples} is {@code null}
    * @throws IllegalArgumentException if the backend rejects {@code namedGraph} or a term of
    *     {@code triples}; nothing of the call is removed then
-   * @throws DatasetStorageException if the backend fails while carrying out the operation
+   * @throws DatasetStorageException if the backend fails while carrying out the operation, or the
+   *     store cannot be closed after it succeeded, in which case the change has been applied
    */
   long remove(IRI namedGraph, ReadableGraph triples);
 
@@ -96,7 +100,8 @@ public interface GraphStore {
    * @param namedGraph IRI identifying the named graph to clear; must not be {@code null}
    * @throws NullPointerException if {@code namedGraph} is {@code null}
    * @throws IllegalArgumentException if the backend rejects {@code namedGraph}
-   * @throws DatasetStorageException if the backend fails while carrying out the operation
+   * @throws DatasetStorageException if the backend fails while carrying out the operation, or the
+   *     store cannot be closed after it succeeded, in which case the change has been applied
    */
   void clear(IRI namedGraph);
 
