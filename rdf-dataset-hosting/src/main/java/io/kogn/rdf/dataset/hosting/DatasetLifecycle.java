@@ -68,25 +68,28 @@ public interface DatasetLifecycle {
    * the backend's exception for the store, the hook's own exception (or error) for the
    * hook. The next {@code acquire} then starts from scratch, the hook included — unless
    * the rollback itself fails: what is left is then treated like a deletion leftover
-   * (see above). None of this applies to a store locked by another owner: this call did not
+   * (see above). The same goes for a creation that nobody could roll back because the process
+   * died in the middle of it: the half-created dataset is a deletion leftover for whoever opens the
+   * storage next, not a dataset. None of this applies to a store locked by another owner: this call did not
    * create it, does not roll it back and reports it as described below.</p>
    *
    * <p>A dataset whose store is held open by another owner of the same storage — another
    * lifecycle, in this process or in another one — is reported as a
    * {@link DatasetStoreLockedException}, with the backend's lock signal as cause, whether this call
-   * found the dataset existing or took it for new. Such a call created nothing: no lease is taken,
+   * found the dataset existing or took it for new. A dataset the other owner is still creating is
+   * reported the same way, and is no deletion leftover. Such a call created nothing: no lease is taken,
    * the on-create hook does not run, and the locked store's storage is left untouched.</p>
    *
    * @param id the dataset identifier; must not be {@code null}
    * @return an open, leased handle to the dataset; never {@code null}
    * @throws NullPointerException if {@code id} is {@code null}
    * @throws IllegalArgumentException if this implementation cannot store a dataset under {@code id}
-   * @throws IllegalStateException if a failed {@link #delete(DatasetId)} left a deletion leftover
-   *     that cannot be cleared away
+   * @throws IllegalStateException if a failed {@link #delete(DatasetId)} or an interrupted creation
+   *     left a deletion leftover that cannot be cleared away
    * @throws UncheckedIOException if the storage of the dataset cannot be read, so that it
    *     is unknown whether the dataset exists; the storage is then left untouched
    * @throws DatasetStoreLockedException if the dataset's store is locked by another owner of
-   *     the same storage
+   *     the same storage, or is still being created by one
    * @throws RuntimeException if the backend fails to open or create the store for any other
    *     reason, or if the on-create hook fails; the hook's exception is passed on unchanged, and
    *     an {@link Error} it raises is passed on as well
@@ -153,6 +156,8 @@ public interface DatasetLifecycle {
    * @throws NullPointerException if {@code id} is {@code null}
    * @throws IllegalArgumentException if this implementation cannot store a dataset under {@code id}
    * @throws IllegalStateException if the dataset has at least one open lease
+   * @throws DatasetStoreLockedException if another owner of the same storage is still creating the
+   *     dataset; its storage is left untouched
    * @throws RuntimeException if shutting the store down fails (its storage is then left
    *     untouched and unmarked), if it cannot be determined whether there is storage to remove,
    *     or if removing it fails, leaving the dataset half gone
@@ -172,13 +177,14 @@ public interface DatasetLifecycle {
    * out here. What another caller does concurrently is of course not frozen by
    * this call either way.</p>
    *
-   * <p>A deletion leftover, what a {@link #delete(DatasetId)} that failed part-way
-   * left of a dataset, is one case this port does require ruling out: an identifier carrying one is
+   * <p>A deletion leftover, what a {@link #delete(DatasetId)} that failed part-way or a creation
+   * that was interrupted left of a dataset, is one case this port does require ruling out: an identifier carrying one is
    * left out here. Whether {@link #acquire(DatasetId)} goes on to accept that
    * identifier once it has cleaned the leftover up itself is not something this
    * listing decides — only that it is not reported as usable while the leftover
    * stands. An implementation that can leave such a leftover behind names it through
-   * {@link DatasetMaintenance#listDeletionLeftovers()} instead.</p>
+   * {@link DatasetMaintenance#listDeletionLeftovers()} instead. A dataset still being created is not
+   * usable yet and is named by neither listing.</p>
    *
    * <p>The listing is all-or-nothing: if the storage cannot be read, or if it cannot be
    * determined whether an identifier carries a deletion leftover, this call

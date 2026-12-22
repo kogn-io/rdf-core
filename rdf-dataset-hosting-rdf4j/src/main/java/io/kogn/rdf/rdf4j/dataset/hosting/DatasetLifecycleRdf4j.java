@@ -31,11 +31,12 @@ import io.kogn.rdf.dataset.hosting.DatasetShutdownOutcome;
 import io.kogn.rdf.dataset.hosting.DatasetStoreConfig;
 import io.kogn.rdf.dataset.hosting.DatasetStoreConfig.Persistence;
 import io.kogn.rdf.dataset.hosting.DatasetStoreLockedException;
+import io.kogn.rdf.rdf4j.dataset.hosting.DatasetStorage.DirectoryState;
 import lombok.extern.slf4j.Slf4j;
 
 /**
  * RDF4J-backed {@link DatasetLifecycle}, and the {@link DatasetMaintenance} for the deletion leftover a failed
- * delete leaves behind in it.
+ * delete or an interrupted creation leaves behind in it.
  *
  * <p>Builds the backing store from a {@link DatasetStoreConfig}
  * ({@link MemoryStore} for {@code IN_MEMORY}, {@link NativeStore} for
@@ -57,7 +58,9 @@ import lombok.extern.slf4j.Slf4j;
  * {@link NativeStore} locks its directory. Two lifecycles over the same
  * {@code storageRoot} therefore do not share the physical store: the second one's
  * {@link #acquire(DatasetId)} of the same {@link DatasetId} fails with a
- * {@link DatasetStoreLockedException}, the RDF4J lock signal kept as its cause. It takes no
+ * {@link DatasetStoreLockedException}, the RDF4J lock signal kept as its cause.
+ * While the owner is still creating the dataset, {@code acquire}, {@link #delete(DatasetId)} and
+ * {@link #clearDeletionLeftover(DatasetId)} all fail with that exception. A refused {@code acquire} takes no
  * lease, runs no on-create hook and removes nothing, not even a store it took for new because
  * the other owner created it in the same moment. An {@code IN_MEMORY} store has no directory and
  * never locks.</p>
@@ -82,6 +85,20 @@ import lombok.extern.slf4j.Slf4j;
  * open — this closes the time-of-check-to-time-of-use race that a bare
  * get-or-create + evict design suffers from.</p>
  *
+ * <h2>A creation that is interrupted</h2>
+ *
+ * <p>If the process is killed while a persistent dataset is being created — the on-create hook may
+ * have written half of its seed — nothing gets to roll the creation back. The dataset's directory
+ * therefore carries a {@code .creating} file from before the store writes anything until the hook has
+ * returned; only then does {@code acquire} hand the dataset out. A directory that still carries it
+ * after the process is gone is treated exactly like the deletion leftover of a failed delete, described
+ * next. The creating process keeps the file locked, which tells a creation that was interrupted
+ * from one that is still running: the latter is named by neither listing and left alone. A dataset
+ * without that file, as every earlier version of this class left it, is intact.</p>
+ *
+ * <p>The marker covers the death of the process. After a crash of the operating system or a power
+ * failure, what was written to the dataset is as durable as the {@link NativeStore} makes it.</p>
+ *
  * <h2>A delete that fails</h2>
  *
  * <p>Removing a persistent dataset's storage is a directory walk, so it can fail
@@ -96,18 +113,20 @@ import lombok.extern.slf4j.Slf4j;
  * deletion leftover — every failed delete marks it this way, regardless of how
  * far the on-disk teardown got, even one that failed on its very first file. The
  * mark itself is a {@code .deleting} file written inside the dataset's own
- * directory before the teardown starts and removed by it on success, so it survives
+ * directory before the teardown starts and removed by it as the last thing in there, so it survives
  * a process restart and a second {@link DatasetLifecycleRdf4j} instance over the
  * same {@code storageRoot} — not just this instance. Writing that file is
  * best-effort: if it fails too (most likely for the same reason the deletion is
  * about to fail), an in-process set is the fallback, upholding the guarantee for
- * the rest of this process's life but not across a restart. The marker, the walk and the set
+ * the rest of this process's life but not across a restart. If only the emptied directory
+ * itself cannot be removed, the empty directory is the mark. The markers, the walk and the set
  * are the business of {@link DatasetStorage}.</p>
  *
  * <p>The next {@link #acquire(DatasetId)} first retries the cleanup: if it succeeds
  * the dataset is created afresh and seeded as usual, and if it fails again
  * {@code acquire} refuses the dataset with an {@link IllegalStateException} rather
- * than open the leftover. The same applies to the rollback of a failed creation.</p>
+ * than open the leftover. The same applies to the rollback of a failed creation. An empty
+ * directory needs no cleanup; the dataset is created in it.</p>
  *
  * <p>{@link #list()} leaves a marked id out for as long as the leftover is there,
  * even though its directory still exists: the listing reports what this
@@ -118,8 +137,8 @@ import lombok.extern.slf4j.Slf4j;
  * <p>The marked ids are named instead by {@link #listDeletionLeftovers()}, and
  * {@link #clearDeletionLeftover(DatasetId)} retries the cleanup without creating
  * anything in place of the leftover — the way to clear a leftover away when no caller
- * wants the dataset back. It refuses an id with a directory but no mark, which is an
- * intact dataset, and an id held open by this instance.</p>
+ * wants the dataset back. It refuses an id with a directory that is neither marked nor empty, which is an
+ * intact dataset, an id another owner is still creating, and an id held open by this instance.</p>
  *
  * <h2>Path safety</h2>
  *
@@ -137,7 +156,8 @@ import lombok.extern.slf4j.Slf4j;
  * accepts, and encodes back to exactly that name. This is a plausibility test, not proof of
  * origin: no marker file identifies a directory as a dataset, so a foreign directory whose name
  * happens to be a validly encoded id (such as {@code Zm9v}, the encoding of {@code foo}) is
- * listed as that id. Keep the {@code storageRoot} free of unrelated directories.</p>
+ * listed as that id, or as its deletion leftover if it is empty. Keep the {@code storageRoot} free of
+ * unrelated directories.</p>
  *
  * <p>Store creation runs under the per-key lock; for the expected workload
  * (few datasets, rare creation) holding the lock across store initialisation is
@@ -254,18 +274,18 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
   /**
    * {@inheritDoc}
    *
-   * <p>If an earlier {@link #delete(DatasetId)} left a deletion leftover, this first
+   * <p>If an earlier {@link #delete(DatasetId)} or an interrupted creation left a deletion leftover, this first
    * retries that cleanup and throws {@link IllegalStateException} if the leftover is still there
    * — see the class documentation.</p>
    *
    * @throws NullPointerException if {@code id} is {@code null}
    * @throws IllegalArgumentException if {@code id} is longer than 191 bytes in UTF-8 and this
    *     lifecycle is {@code PERSISTENT}
-   * @throws IllegalStateException if a failed delete left a deletion leftover that could not be cleaned up
+   * @throws IllegalStateException if there is a deletion leftover that could not be cleaned up
    * @throws DatasetStoreLockedException if another lifecycle, in this process or another one, holds the
-   *     dataset's {@link NativeStore} open — see "One instance per storage location" above
+   *     dataset's {@link NativeStore} open or is creating the dataset — see "One instance per storage location" above
    * @throws UncheckedIOException if the state of the dataset's storage cannot be determined
-   *     (the storage is then left untouched)
+   *     (the storage is then left untouched), or if the directory of a new dataset cannot be prepared
    */
   @Override
   public DatasetHandle acquire(final DatasetId id) {
@@ -275,8 +295,8 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
     shutdownLock.readLock().lock();
     try {
       managed = datasets.compute(id, (key, existing) -> {
-        requireNoDeletionLeftover(key);
-        final ManagedDataset md = existing != null ? existing : createAndSeed(key);
+        // a dataset this instance holds open is intact; its storage is only examined to open it
+        final ManagedDataset md = existing != null ? existing : openOrCreate(key);
         md.leaseCount.incrementAndGet();
         return md;
       });
@@ -335,6 +355,8 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
    *
    * @throws IllegalArgumentException if {@code id} is longer than 191 bytes in UTF-8 and this
    *     lifecycle is {@code PERSISTENT}
+   * @throws DatasetStoreLockedException if another lifecycle, in this process or another one, is
+   *     creating the dataset; nothing is removed
    * @throws UncheckedIOException if removing the dataset's storage fails, leaving it half gone, or if
    *     it cannot be determined whether there is any storage to remove
    */
@@ -374,12 +396,13 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
    * <p>The identifiers come from the in-memory cache plus every directory under the
    * {@code storageRoot} whose name this lifecycle itself would have produced for the id it
    * decodes to (canonical Base64url of strictly valid UTF-8 that {@link DatasetId} accepts) — a
-   * foreign directory such as {@code data} or {@code logs} is skipped. Ids whose storage carries
-   * the deletion-leftover mark are left out — see the class documentation for what that
-   * does, and does not, promise about {@link #acquire(DatasetId)}.</p>
+   * foreign directory such as {@code data} or {@code logs} is skipped. Ids whose storage is empty
+   * or carries the {@value DatasetStorage#DELETION_MARKER_FILE_NAME} or
+   * {@value DatasetStorage#CREATION_MARKER_FILE_NAME} marker are left out — see the class
+   * documentation for what that does, and does not, promise about {@link #acquire(DatasetId)}.</p>
    *
    * @throws UncheckedIOException if the storage root cannot be listed, or if an id's storage
-   *     cannot be examined, so that it is unknown whether it carries the deletion-leftover mark
+   *     cannot be examined, so that it is unknown whether it holds an intact dataset
    */
   @Override
   public Set<DatasetId> list() {
@@ -388,17 +411,21 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
     if (storage != null) {
       result.addAll(storage.listDatasets());
     }
-    result.removeIf(this::hasDeletionLeftover);
     return result;
   }
 
   /**
    * {@inheritDoc}
    *
-   * <p>The identifiers come from every directory under the {@code storageRoot} that carries the
-   * {@value DatasetStorage#DELETION_MARKER_FILE_NAME} marker, plus the ids whose delete failed in this process, the
-   * fallback for a marker that could not be written — see the class documentation. An {@code IN_MEMORY} lifecycle has no storage and
-   * never reports any.</p>
+   * <p>The identifiers come from every directory under the {@code storageRoot} that is empty or
+   * carries the {@value DatasetStorage#DELETION_MARKER_FILE_NAME} marker or an unlocked
+   * {@value DatasetStorage#CREATION_MARKER_FILE_NAME} marker, plus the ids whose delete failed in this
+   * process, the fallback for a marker that could not be written — see the class documentation. A
+   * dataset another owner is still creating is not reported. An {@code IN_MEMORY} lifecycle has no
+   * storage and never reports any.</p>
+   *
+   * @throws UncheckedIOException if the storage root cannot be listed, or if an id's storage
+   *     cannot be examined
    */
   @Override
   public Set<DatasetId> listDeletionLeftovers() {
@@ -418,8 +445,10 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
    *
    * @throws IllegalArgumentException if {@code id} is longer than 191 bytes in UTF-8 and this
    *     lifecycle is {@code PERSISTENT}
-   * @throws IllegalStateException if this instance holds the dataset open, or its directory exists
-   *     without the deletion-leftover mark
+   * @throws IllegalStateException if this instance holds the dataset open, or its directory holds
+   *     something that carries no mark of a leftover
+   * @throws DatasetStoreLockedException if another lifecycle, in this process or another one, is
+   *     creating the dataset; nothing is removed
    * @throws UncheckedIOException if the cleanup fails, or if the state of the dataset's storage
    *     cannot be determined
    */
@@ -433,16 +462,7 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
         throw new IllegalStateException(
             "dataset '" + key.value() + "' is open; it is an intact dataset, which only delete() removes");
       }
-      if (hasDeletionLeftover(key)) {
-        storage.deleteOrMarkDeletionLeftover(key);
-        log.info("Cleared the deletion leftover of dataset {}", key.value());
-        outcome[0] = DatasetCleanupOutcome.CLEARED;
-      } else if (storage != null && storage.hasDirectory(key)) {
-        throw new IllegalStateException("dataset '" + key.value() + "' is an intact dataset, not a deletion"
-            + " leftover; only delete() removes it");
-      } else {
-        outcome[0] = DatasetCleanupOutcome.NOTHING_TO_CLEAR;
-      }
+      outcome[0] = storage == null ? DatasetCleanupOutcome.NOTHING_TO_CLEAR : clearStorage(key);
       return null;
     });
     return outcome[0];
@@ -522,14 +542,28 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
     }
   }
 
-  private ManagedDataset createAndSeed(final DatasetId id) {
+  private DatasetCleanupOutcome clearStorage(final DatasetId id) {
+    return switch (storage.stateOf(id)) {
+    case ABSENT -> DatasetCleanupOutcome.NOTHING_TO_CLEAR;
+    case INTACT -> throw new IllegalStateException(
+        "dataset '" + id.value() + "' is an intact dataset, not a" + " deletion leftover; only delete() removes it");
+    // a creation still running is refused by the storage itself, which has to take its marker over
+    case EMPTY, LEFTOVER, BEING_CREATED -> {
+      storage.clearDeletionLeftover(id);
+      log.info("Cleared the deletion leftover of dataset {}", id.value());
+      yield DatasetCleanupOutcome.CLEARED;
+    }
+    };
+  }
+
+  private ManagedDataset openOrCreate(final DatasetId id) {
     final boolean isNew;
     final Repository repository;
     if (config.persistence() == Persistence.IN_MEMORY) {
       repository = new OneShotSailRepository(new MemoryStore());
       isNew = true;
     } else {
-      isNew = storage.isNew(id);
+      isNew = prepareCreation(id);
       repository = new OneShotSailRepository(new NativeStore(storage.directoryOf(id), indexSpec));
     }
     try {
@@ -538,9 +572,19 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
       // another owner holds the store open, so this call created nothing: there is nothing to roll
       // back, and removing the storage — even one isNew took for new, in a race with that owner —
       // would wipe the owner's dataset from under it.
-      throw new DatasetStoreLockedException("dataset '" + id.value() + "' cannot be opened: its store is locked by"
-          + " another owner of the storage (another lifecycle over the same storage root, in this or another"
-          + " process)", e);
+      final DatasetStoreLockedException locked = new DatasetStoreLockedException(
+          "dataset '" + id.value() + "' cannot be opened: its store is locked by"
+              + " another owner of the storage (another lifecycle over the same storage root, in this or another"
+              + " process)",
+          e);
+      if (isNew && storage != null) {
+        try {
+          storage.abandonCreation(id); // our marker has no business in the owner's dataset
+        } catch (final RuntimeException markerFailure) {
+          locked.addSuppressed(markerFailure);
+        }
+      }
+      throw locked;
     } catch (final RuntimeException | Error e) {
       rollBackCreation(id, repository, isNew, e);
       throw e;
@@ -558,6 +602,9 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
           insideOnCreate.remove();
         }
       }
+      if (isNew && storage != null) {
+        storage.finishCreation(id);
+      }
       return managed;
     } catch (final RuntimeException | Error e) {
       rollBackCreation(id, repository, isNew, e);
@@ -566,12 +613,11 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
   }
 
   /**
-   * Undoes a creation that failed in {@code init} or in the on-create hook; the caller rethrows
+   * Undoes a creation that failed in {@code init}, in the on-create hook or in declaring it finished; the caller rethrows
    * {@code failure}, which carries any failure of the rollback itself as suppressed exceptions.
    *
    * <p>Doesn't leak the (possibly) initialised store, and doesn't leave a half-created persistent
-   * store on disk — that would make {@code isNew} false on the next acquire, so {@code onCreate}
-   * would never run again and the dataset would stay unseeded. Restores the invariant: a dataset is
+   * store on disk. Restores the invariant: a dataset is
    * created-and-seeded atomically, or not at all.</p>
    */
   private void rollBackCreation(final DatasetId id, final Repository repository, final boolean isNew,
@@ -594,31 +640,32 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
     }
   }
 
-  private boolean hasDeletionLeftover(final DatasetId id) {
-    return storage != null && storage.hasDeletionLeftover(id);
-  }
-
   /**
-   * Refuses to hand {@code id} out while a previous {@link #delete(DatasetId)} left a
-   * deletion leftover under it — retrying the cleanup first, so that no caller is ever handed
-   * the leftover.
+   * Examines the storage of {@code id} and, unless an intact dataset is there, makes it ready for one
+   * to be created, clearing a deletion leftover away first so that no caller is ever handed it.
    *
-   * <p>Retrying the cleanup is the outcome to prefer: it leaves an empty directory, which
-   * {@link DatasetStorage#isNew(DatasetId)} reads as "new dataset", so the store is created afresh and the
-   * on-create hook runs. Cleaning up is not always available, though — the deletion may fail
-   * again for the very reason it failed the first time — so refusing the dataset is the fallback
-   * that always holds.</p>
+   * <p>Clearing up is the outcome to prefer: the store is then created afresh and the on-create hook
+   * runs. It is not always available, though — the deletion may fail again for the very reason it
+   * failed the first time — so refusing the dataset is the fallback that always holds.</p>
+   *
+   * @return whether the dataset is to be created
    */
-  private void requireNoDeletionLeftover(final DatasetId id) {
-    if (!hasDeletionLeftover(id)) {
-      return;
+  private boolean prepareCreation(final DatasetId id) {
+    final DirectoryState state = storage.stateOf(id);
+    if (state == DirectoryState.INTACT) {
+      return false;
     }
-    try {
-      storage.deleteOrMarkDeletionLeftover(id);
-    } catch (final RuntimeException e) {
-      throw new IllegalStateException("dataset '" + id.value() + "' has a deletion leftover and it"
-          + " could not be cleaned up; it cannot be acquired while it is there", e);
+    if (state == DirectoryState.LEFTOVER || state == DirectoryState.BEING_CREATED) {
+      try {
+        storage.clearDeletionLeftover(id);
+      } catch (final DatasetStoreLockedException e) {
+        throw e; // another owner is creating it
+      } catch (final RuntimeException e) {
+        throw new IllegalStateException("dataset '" + id.value() + "' has a deletion leftover and it"
+            + " could not be cleaned up; it cannot be acquired while it is there", e);
+      }
     }
+    return storage.beginCreation(id);
   }
 
   /**

@@ -17,8 +17,11 @@ import io.kogn.rdf.dataset.DatasetStorageException;
  * of the <em>same</em> lifecycle never block {@code acquire} — and not a defect of the
  * dataset: the store is intact and opens again once its owner has shut it down.</p>
  *
- * <p>This is the neutral, backend-independent form of the backend's lock signal; the original is
- * kept as {@linkplain Throwable#getCause() cause}. It is a subtype of
+ * <p>The same exception answers for a dataset another owner is still creating, to {@code acquire} as
+ * well as to an attempt to delete it or to clear it away as a leftover.</p>
+ *
+ * <p>This is the neutral, backend-independent form of the backend's lock signal; the original, if the
+ * backend's store raised one, is kept as {@linkplain Throwable#getCause() cause}. It is a subtype of
  * {@link DatasetStorageException}, so a caller that handles every storage failure alike catches it
  * there, while a caller that wants to tell the user "another process holds this dataset" catches
  * exactly this type, without importing a backend type.</p>

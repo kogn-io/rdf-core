@@ -7,9 +7,11 @@ import java.util.Set;
 
 /**
  * Maintenance of deletion leftovers: find the identifiers that carry what a failed
- * {@link DatasetLifecycle#delete(DatasetId)} left behind, and clear it away.
+ * {@link DatasetLifecycle#delete(DatasetId)} or an interrupted creation left behind, and clear it away.
  *
- * <p>A delete can fail with the dataset half gone. What is left is a <em>deletion leftover</em>.
+ * <p>A delete can fail with the dataset half gone, and a process can die with a dataset half created,
+ * its on-create hook not finished. Either way what is left is no dataset and only good for being
+ * deleted: a <em>deletion leftover</em>.
  * {@link DatasetLifecycle} then refuses the identifier and leaves it out of
  * {@link DatasetLifecycle#list()}, so through that port the
  * leftover is invisible, and the only way to retry the cleanup is an
@@ -27,11 +29,12 @@ public interface DatasetMaintenance {
 
   /**
    * Returns the identifiers that carry nothing but a deletion leftover, what a
-   * failed {@link DatasetLifecycle#delete(DatasetId)} left behind.
+   * failed {@link DatasetLifecycle#delete(DatasetId)} or an interrupted creation left behind.
    *
-   * <p>These are exactly the identifiers {@link DatasetLifecycle#acquire(DatasetId)} refuses or
-   * would first have to clean up, and that {@link DatasetLifecycle#list()} leaves out; the two
-   * listings never overlap. What another caller does concurrently is not frozen by this call.</p>
+   * <p>{@link DatasetLifecycle#acquire(DatasetId)} never opens what is under these identifiers — it
+   * refuses them, or creates the dataset anew — and {@link DatasetLifecycle#list()} leaves them out;
+   * the two listings never overlap. A dataset that is still being created, by this instance or by
+   * another owner of the same storage, is in neither. What another caller does concurrently is not frozen by this call.</p>
    *
    * <p>The result is all-or-nothing: if the storage cannot be read, this call fails rather than
    * return a partial set, which a caller could not tell from a complete one.</p>
@@ -43,7 +46,8 @@ public interface DatasetMaintenance {
 
   /**
    * Clears away the deletion leftover under {@code id}, what a failed
-   * {@link DatasetLifecycle#delete(DatasetId)} left behind, creating nothing in its place.
+   * {@link DatasetLifecycle#delete(DatasetId)} or an interrupted creation left behind, creating
+   * nothing in its place.
    *
    * <p>Afterwards the identifier is an unknown one again: the next
    * {@link DatasetLifecycle#acquire(DatasetId)} creates and seeds a fresh dataset, as for any
@@ -63,6 +67,8 @@ public interface DatasetMaintenance {
    * @throws NullPointerException if {@code id} is {@code null}
    * @throws IllegalArgumentException if this implementation cannot store a dataset under {@code id}
    * @throws IllegalStateException if {@code id} names an intact dataset
+   * @throws DatasetStoreLockedException if another owner of the same storage is still creating the
+   *     dataset; its storage is left untouched
    * @throws RuntimeException if clearing the leftover fails, or if it cannot be determined what is
    *     stored under {@code id}
    */
