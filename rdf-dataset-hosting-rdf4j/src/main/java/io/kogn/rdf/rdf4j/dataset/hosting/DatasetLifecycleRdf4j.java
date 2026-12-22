@@ -513,11 +513,11 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
     final boolean isNew;
     final Repository repository;
     if (config.persistence() == Persistence.IN_MEMORY) {
-      repository = new OneShotSailRepository(new MemoryStore());
+      repository = new OneShotSailRepository(new RDF11Sail(new MemoryStore()));
       isNew = true;
     } else {
       isNew = storage.isNew(id);
-      repository = new OneShotSailRepository(new NativeStore(storage.directoryOf(id), indexSpec));
+      repository = new OneShotSailRepository(new RDF11Sail(new NativeStore(storage.directoryOf(id), indexSpec)));
     }
     try {
       repository.init();

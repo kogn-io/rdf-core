@@ -114,7 +114,7 @@ public interface DatasetTx extends GraphStore, SparqlQuery, SparqlUpdate {
    * <p>Like {@link #snapshot(IRI) snapshot}, the result is a snapshot taken when the call
    * returns: later writes in this transaction do not change it, and the caller may keep
    * it. A matching triple whose object is an RDF 1.2 triple term or directional language
-   * string, which the data model cannot represent but a SPARQL update can store, makes the call
+   * string, which the data model cannot represent but a store can hold, makes the call
    * fail.</p>
    *
    * @param namedGraph IRI identifying the named graph to read; must not be {@code null}

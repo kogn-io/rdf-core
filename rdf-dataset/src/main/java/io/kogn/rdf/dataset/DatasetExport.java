@@ -54,9 +54,10 @@ public interface DatasetExport {
    * address a default graph, since both require a named-graph {@link IRI}.</p>
    *
    * <p>This port checks nothing against the RDF 1.1 data model (see {@link io.kogn.rdf.terms})
-   * and writes the store's content as it is. Under that precondition the document is RDF 1.1.
+   * and writes the store's content as it is. The document is RDF 1.1 if that content is.
    * If the store holds an RDF 1.2 triple term or directional language string, which a SPARQL
-   * update stores unchecked, the document carries it in RDF 1.2 syntax, which an RDF 1.1-only reader does not understand;
+   * update can store unless the store refuses it (see {@link SparqlUpdate}), the
+   * document carries it in RDF 1.2 syntax, which an RDF 1.1-only reader does not understand;
    * unlike {@link GraphStore#snapshot(IRI)}, this port throws no {@link IllegalStateException} for
    * such content.</p>
    *

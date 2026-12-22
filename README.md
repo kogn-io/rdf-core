@@ -37,9 +37,12 @@ extensions have no representation in `rdf-terms`:
   `<< s p o >>` produces;
 - directional language strings (`"…"@en--ltr`, `rdf:dirLangString`).
 
-A backend store may still accept such content. Keeping it out of the store is
-the caller's responsibility: the ports do not check what a SPARQL update stores;
-each implementation states what it enforces when it meets some. The `rdf-terms`
+A dataset hosted by `rdf-dataset-hosting-rdf4j` takes no such content in: a SPARQL
+update that would store some fails with a `SparqlEvaluationException`, whether the
+content comes from the update itself, a `LOAD`ed document or another graph, and
+`SILENT` does not hide it. A `Repository` you bring yourself, wrapped by
+`rdf-dataset-rdf4j`, is not checked: there a SPARQL update stores such content,
+and keeping it out is the caller's responsibility. The `rdf-terms`
 factories reject `rdf:dirLangString` as a plain datatype, and the RDF4J modules
 reject a foreign `Literal` that carries it, wherever one is handed in. The read paths that
 convert into the data model — `GraphStore#snapshot`, `SparqlQuery#select` and
@@ -47,8 +50,8 @@ convert into the data model — `GraphStore#snapshot`, `SparqlQuery#select` and
 either extension with an `IllegalStateException`; `GraphImport` rejects a
 document holding one with its `RDFImportException` — as it rejects
 an ill-typed literal such as `"abc"^^xsd:integer`, by the same rule
-`GraphStore#add` applies, so an imported graph can always be stored. A SPARQL update that
-stores one is not rejected, an update can remove it again (`DELETE DATA`,
+`GraphStore#add` applies, so an imported graph can always be stored. A store that already
+holds such content keeps working, hosted or not: an update can remove it (`DELETE DATA`,
 `DELETE WHERE`), and `DatasetExport` writes the store's content as it is, in RDF 1.2
 syntax if the store holds such a term.
 

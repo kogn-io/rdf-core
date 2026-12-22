@@ -114,8 +114,8 @@ public interface GraphStore {
    *
    * <p>The graph is rejected, not truncated or altered, if it holds an RDF 1.2 triple term or a
    * directional language string ({@code "x"@en--ltr}), which lie outside the RDF 1.1 data model
-   * (see {@link io.kogn.rdf.terms}); a SPARQL update (see {@link SparqlUpdate}) stores either
-   * unchecked, and removes it again.</p>
+   * (see {@link io.kogn.rdf.terms}); a SPARQL update can store either unless the store refuses
+   * it (see {@link SparqlUpdate}), and removes it again.</p>
    *
    * @param namedGraph IRI identifying the named graph to snapshot; must not be {@code null}
    * @return a snapshot of all triples in the named graph

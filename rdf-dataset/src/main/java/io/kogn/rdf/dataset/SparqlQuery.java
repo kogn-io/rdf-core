@@ -56,7 +56,8 @@ import io.kogn.rdf.terms.ReadableGraph;
  *
  * <p><strong>Content outside the RDF 1.1 data model.</strong> A store can hold an RDF 1.2
  * triple term or directional language string (see {@link io.kogn.rdf.terms}; a SPARQL update
- * stores either unchecked), and a query can compute one. {@link #select} and {@link #construct}
+ * can store either unless the store refuses it, see {@link SparqlUpdate}), and a query can
+ * compute one. {@link #select} and {@link #construct}
  * fail with an {@link IllegalStateException} if a result holds one, rather than hand out a
  * literal without its direction; {@link #ask} returns only a boolean and is unaffected.</p>
  */
