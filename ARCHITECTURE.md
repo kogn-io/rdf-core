@@ -492,20 +492,29 @@ Settled semantics worth knowing before consuming it:
 - **RDFS subclass reasoning is opt-in** (`ValidationOptions.rdfsSubClassReasoning`,
   default off), and a silent no-op if no `rdfs:subClassOf` axioms are present in
   either graph.
-- **RDF4J's proprietary SHACL extensions are switched off**, so `ValidationOptions`
-  alone decides reasoning behaviour and no `http://rdf4j.org/shacl-extensions#`
-  predicate in a shapes graph takes effect. This covers `rdf4j-ext:targetShape`
-  too: a shape targeting only through it never fires and the report comes back
-  conforming — target with standard SHACL
-  ([ADR-0007](docs/adr/0007-standalone-shacl-validation-port.md)). RDF4J's DASH
-  data shapes are off for the same reason: `dash:AllSubjectsTarget` and the other
-  DASH targets select nothing.
+- **A shapes graph is evaluated in full or rejected.** RDF4J accepts constructs
+  it does not evaluate and reports conformance, so the adapter checks the shapes
+  graph first and throws `ShaclValidationException` naming the construct. For the
+  `sh:` namespace the check is a positive list of predicates: what RDF4J
+  evaluates, what asks for no validation (`sh:name`, `sh:order`, report terms),
+  and declarations that do nothing until something uses them. Everything else —
+  repetition paths, `sh:xone`, validators, `sh:entailment`, SHACL-JS,
+  `sh:expression`, a misspelled term — is rejected, as are targets other than
+  `sh:SPARQLTarget` and queries that call an unknown function. A term counts as
+  used where it is a predicate or the type of a target, so the SHACL vocabulary
+  may be part of the shapes graph. The class Javadoc of `ShaclValidationRdf4j`
+  holds the full list and what the check cannot tell.
+- **RDF4J's proprietary SHACL extensions and DASH are switched off**, so
+  `ValidationOptions` alone decides reasoning behaviour, and identical shapes do
+  not validate differently per backend. Shapes using
+  `http://rdf4j.org/shacl-extensions#` predicates, DASH constraints or DASH
+  targets are rejected; target with standard SHACL instead.
 - **The shapes are exactly the `shapes` argument.** A `sh:shapesGraph` triple or
   an `rdf4j-ext:DataAndShapesGraphLink` inside the shapes graph is dropped before
   RDF4J reads it; RDF4J would follow it to another shapes graph and skip every
   shape it was handed. This matters for `validate(g, g, options)`, where a data
   graph naming its shapes graph is also the shapes graph. In the data graph the
-  triple is plain data and stays.
+  triple is plain data and stays. `owl:imports` is not followed.
 - **Every result is reported.** RDF4J caps results at 1000 per constraint by
   default; the adapter lifts that cap and the total one, so `results()` is
   complete. The price is memory: a run over badly broken data holds every result
