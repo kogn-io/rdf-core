@@ -22,6 +22,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Base64;
 import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -77,10 +78,11 @@ import lombok.extern.slf4j.Slf4j;
  *   <li>{@value #CREATION_MARKER_FILE_NAME} is written before anything else goes into the directory
  *       and removed once the dataset is complete, the on-create hook included. It is locked for as
  *       long as the creation is running, which tells an interrupted creation from one another owner
- *       is still working on; see {@link CreationMarker}.</li>
- *   <li>{@value #DELETION_MARKER_FILE_NAME} is written before the delete walk starts and is the last
- *       thing the walk removes from the directory. Writing it is best-effort; if that fails too, an
- *       in-process set is the fallback for the rest of this process's life.</li>
+ *       is still working on; see {@link MarkerFile}.</li>
+ *   <li>{@value #DELETION_MARKER_FILE_NAME} is written before the delete walk starts, held for as long
+ *       as it runs and is the last thing the walk removes from the directory. Writing it is
+ *       best-effort; if it could not be written and the walk fails too, the id is barred for the rest of
+ *       this process's life, see {@link DirectoryState#BARRED}.</li>
  * </ul>
  *
  * <p>An <em>empty</em> directory is what remains when either is stopped at the one step the markers
@@ -125,8 +127,15 @@ class DatasetStorage {
     /** A dataset that another owner of the storage, or another thread, is creating right now. */
     BEING_CREATED,
 
-    /** What an interrupted creation or an unfinished delete left; never to be taken for a dataset. */
-    LEFTOVER
+    /** What an interrupted creation or an unfinished delete left, as a marker says; never to be taken for a dataset. */
+    LEFTOVER,
+
+    /**
+     * Something without a marker, under an id whose delete failed in this process and could not be
+     * marked: the rest of that delete, or a dataset another owner has created since. It is neither
+     * handed out nor removed; only another delete asked for by the caller resolves it.
+     */
+    BARRED
   }
 
   /** Longest file name the usual file systems accept; a Base64url segment is ASCII, one byte per character. */
@@ -138,13 +147,14 @@ class DatasetStorage {
   private final Path root;
 
   /**
-   * Ids whose delete failed in this process, kept beside the on-disk marker so the leftover
-   * stays barred even if writing the marker failed; see the class documentation.
+   * Ids whose delete failed in this process without leaving a trace on disk. What the disk says goes
+   * first: an entry is dropped as soon as the directory is absent, empty or carries a marker, and it
+   * never is a reason to delete anything; see {@link DirectoryState#BARRED}.
    */
-  private final Set<DatasetId> inProcessDeletionLeftovers = ConcurrentHashMap.newKeySet();
+  private final Set<DatasetId> unmarkedFailedDeletes = ConcurrentHashMap.newKeySet();
 
-  /** The creation markers this instance holds, of a running creation or of a leftover being cleared away. */
-  private final Map<DatasetId, CreationMarker> heldCreationMarkers = new ConcurrentHashMap<>();
+  /** The markers this instance holds, of a running creation or delete or of a leftover being cleared away. */
+  private final Map<Path, MarkerFile> heldMarkers = new ConcurrentHashMap<>();
 
   /**
    * Creates the storage over {@code root}.
@@ -188,10 +198,18 @@ class DatasetStorage {
    *     be anything else
    */
   DirectoryState stateOf(final DatasetId id) {
+    final DirectoryState onDisk = stateOnDisk(id);
+    if (onDisk == DirectoryState.INTACT) {
+      return unmarkedFailedDeletes.contains(id) ? DirectoryState.BARRED : DirectoryState.INTACT;
+    }
+    unmarkedFailedDeletes.remove(id);
+    return onDisk;
+  }
+
+  private DirectoryState stateOnDisk(final DatasetId id) {
     final Path dir = directoryOf(id).toPath();
     final Optional<BasicFileAttributes> attributes = attributesOf(dir);
     if (attributes.isEmpty()) {
-      inProcessDeletionLeftovers.remove(id); // gone by other means; must not bar a dataset created there later
       return DirectoryState.ABSENT;
     }
     if (!attributes.get().isDirectory()) {
@@ -217,14 +235,14 @@ class DatasetStorage {
     final Path creationMarker = dir.resolve(CREATION_MARKER_FILE_NAME);
     if (exists(creationMarker)) {
       try {
-        return CreationMarker.isHeld(creationMarker) ? DirectoryState.BEING_CREATED : DirectoryState.LEFTOVER;
+        return MarkerFile.isHeld(creationMarker) ? DirectoryState.BEING_CREATED : DirectoryState.LEFTOVER;
       } catch (final NoSuchFileException e) {
-        return stateOf(id); // the creation finished, or was cleared away, in this very moment
+        return stateOnDisk(id); // the creation finished, or was cleared away, in this very moment
       } catch (final IOException e) {
         throw new UncheckedIOException("cannot tell whether " + creationMarker + " is held", e);
       }
     }
-    return inProcessDeletionLeftovers.contains(id) ? DirectoryState.LEFTOVER : DirectoryState.INTACT;
+    return DirectoryState.INTACT;
   }
 
   /**
@@ -239,15 +257,15 @@ class DatasetStorage {
   }
 
   /**
-   * The ids whose directory holds a deletion leftover or is empty; a dataset still being created is
-   * not among them.
+   * The ids whose directory holds a deletion leftover, is empty or is barred; a dataset still being
+   * created is not among them.
    *
    * @return the ids carrying a deletion leftover; never {@code null}
    * @throws UncheckedIOException if the storage root cannot be listed or an entry named like a
    *     dataset cannot be examined
    */
   Set<DatasetId> listDeletionLeftovers() {
-    return listDirectories(EnumSet.of(DirectoryState.LEFTOVER, DirectoryState.EMPTY));
+    return listDirectories(EnumSet.of(DirectoryState.LEFTOVER, DirectoryState.EMPTY, DirectoryState.BARRED));
   }
 
   /**
@@ -281,7 +299,7 @@ class DatasetStorage {
    *
    * @param id the dataset id
    * @return whether the dataset is still to be created; {@code false} if it exists by now
-   * @throws DatasetStoreLockedException if another owner is creating the dataset
+   * @throws DatasetStoreLockedException if another owner is creating or deleting the dataset
    * @throws UncheckedIOException if the directory or the marker cannot be written
    */
   boolean beginCreation(final DatasetId id) {
@@ -291,28 +309,39 @@ class DatasetStorage {
     try {
       Files.createDirectories(dir);
       if (!isEmpty(dir)) {
-        if (exists(marker)) {
-          throw beingCreatedElsewhere(id, null);
-        }
+        requireUnmarked(id, dir);
         return false;
       }
-      heldCreationMarkers.put(id, CreationMarker.write(marker));
+      holdNewCreationMarker(id, marker);
       if (holdsMoreThan(marker)) {
         abandonCreation(id);
+        requireUnmarked(id, dir);
         return false;
       }
-    } catch (final FileAlreadyExistsException | NoSuchFileException e) {
-      releaseCreationMarker(id);
-      throw beingCreatedElsewhere(id, e);
     } catch (final IOException e) {
       final UncheckedIOException failure = new UncheckedIOException("cannot create the dataset storage " + dir, e);
       undoPreparation(id, directoryIsNew, failure);
       throw failure;
     }
-    inProcessDeletionLeftovers.remove(id); // an emptied directory whose removal failed, now in use again
+    unmarkedFailedDeletes.remove(id);
     forceDirectory(dir);
     forceDirectory(root);
     return true;
+  }
+
+  private void holdNewCreationMarker(final DatasetId id, final Path marker) throws IOException {
+    try {
+      heldMarkers.put(marker, MarkerFile.write(marker));
+    } catch (final FileAlreadyExistsException | NoSuchFileException e) {
+      throw inUseElsewhere(id, e);
+    }
+  }
+
+  /** Refuses a directory somebody else is working on, going by the markers in it. */
+  private static void requireUnmarked(final DatasetId id, final Path dir) {
+    if (exists(dir.resolve(CREATION_MARKER_FILE_NAME)) || exists(dir.resolve(DELETION_MARKER_FILE_NAME))) {
+      throw inUseElsewhere(id, null);
+    }
   }
 
   /**
@@ -325,9 +354,14 @@ class DatasetStorage {
    * @throws UncheckedIOException if the marker cannot be removed
    */
   void finishCreation(final DatasetId id) {
-    removeCreationMarker(id);
+    final Path dir = directoryOf(id).toPath();
+    try {
+      removeMarker(dir.resolve(CREATION_MARKER_FILE_NAME));
+    } catch (final IOException e) {
+      throw new UncheckedIOException("cannot remove the creation marker of dataset " + id.value(), e);
+    }
     // without this a power failure could bring the marker back into a dataset that is in use
-    forceDirectory(directoryOf(id).toPath());
+    forceDirectory(dir);
   }
 
   /**
@@ -338,14 +372,15 @@ class DatasetStorage {
    * @throws UncheckedIOException if the marker cannot be removed
    */
   void abandonCreation(final DatasetId id) {
+    final Path dir = directoryOf(id).toPath();
     try {
-      removeCreationMarker(id);
-    } catch (final UncheckedIOException e) {
-      releaseCreationMarker(id);
+      removeMarker(dir.resolve(CREATION_MARKER_FILE_NAME));
+    } catch (final IOException e) {
+      releaseMarkers(dir);
       log.error("The {} marker of dataset {} could not be removed although the dataset belongs to another owner of"
           + " the storage. Remove the file by hand: a later start takes the dataset for an interrupted creation"
           + " and discards it.", CREATION_MARKER_FILE_NAME, id.value(), e);
-      throw e;
+      throw new UncheckedIOException("cannot remove the creation marker of dataset " + id.value(), e);
     }
   }
 
@@ -357,66 +392,80 @@ class DatasetStorage {
    * findable in operation — a caller that swallows the exception would otherwise leave no trace
    * that a dataset is now in a broken intermediate state.</p>
    *
-   * <p>A dataset that another owner is still creating is refused: nothing is removed or marked.</p>
+   * <p>A dataset that another owner is still creating, or is deleting itself, is refused: nothing is
+   * removed or marked. The markers are held throughout, so no other owner can clear the directory and
+   * create a dataset in it while the walk is still removing files.</p>
    *
    * @param id the dataset id
-   * @throws DatasetStoreLockedException if another owner of the storage is creating the dataset
+   * @throws DatasetStoreLockedException if another owner of the storage is creating or deleting the
+   *     dataset
    * @throws RuntimeException the failure of the walk, after the id has been marked
    */
   void deleteOrMarkDeletionLeftover(final DatasetId id) {
     final Path dir = directoryOf(id).toPath();
     try {
       if (attributesOf(dir).filter(BasicFileAttributes::isDirectory).isPresent()) {
-        // written before the walk starts (not inside deleteDirectory, which a test replaces
+        // marked before the walk starts (not inside deleteDirectory, which a test replaces
         // wholesale) so the mark is unconditional; the walk removes it again along with the
         // rest of the directory on success.
-        takeOverCreationMarker(id, dir);
-        writeDeletionMarker(id, dir);
+        takeOverMarker(id, dir.resolve(CREATION_MARKER_FILE_NAME));
+        holdDeletionMarker(id, dir);
       }
       deleteDirectory(id);
     } catch (final DatasetStoreLockedException e) {
       throw e; // not a failed delete: the dataset is another owner's
     } catch (final RuntimeException e) {
-      inProcessDeletionLeftovers.add(id);
+      if (leavesNoTrace(dir)) {
+        unmarkedFailedDeletes.add(id);
+      }
       log.error("Deleting the storage of dataset {} failed; the identifier is marked as carrying a deletion leftover,"
           + " regardless of how far the on-disk teardown got. It cannot be acquired until the leftover is"
-          + " gone — the next acquire() or clearDeletionLeftover() retries the cleanup and fails if it"
-          + " cannot complete it.", id.value(), e);
+          + " gone — delete() can be repeated; where the storage itself carries the mark, the next acquire() or"
+          + " clearDeletionLeftover() retries the cleanup as well.", id.value(), e);
       throw e;
     } finally {
-      releaseCreationMarker(id);
+      releaseMarkers(dir);
     }
-    inProcessDeletionLeftovers.remove(id);
+    unmarkedFailedDeletes.remove(id);
+  }
+
+  /** Whether the disk fails to show that a delete did not finish: there is content without a marker, or no telling. */
+  private static boolean leavesNoTrace(final Path dir) {
+    try {
+      return exists(dir) && !exists(dir.resolve(DELETION_MARKER_FILE_NAME)) && !isEmpty(dir);
+    } catch (final IOException | UncheckedIOException e) {
+      return true;
+    }
   }
 
   /**
-   * Clears a deletion leftover away and nothing else: a dataset that another owner of the storage has
-   * completed since the caller looked is refused, not deleted.
+   * Clears a deletion leftover away and nothing else. What stands for a leftover is a marker this call
+   * holds, or that the directory is empty; anything else — a dataset another owner of the storage has
+   * completed since the caller looked — is refused, not deleted.
    *
    * <p>A failure is handled as in {@link #deleteOrMarkDeletionLeftover(DatasetId)}.</p>
    *
    * @param id the dataset id
-   * @throws DatasetStoreLockedException if another owner of the storage is creating the dataset, or
-   *     was until a moment ago
+   * @throws DatasetStoreLockedException if another owner of the storage is creating or deleting the
+   *     dataset, or was until a moment ago
    * @throws RuntimeException the failure of the cleanup
    */
   void clearDeletionLeftover(final DatasetId id) {
     final Path dir = directoryOf(id).toPath();
     try {
-      takeOverCreationMarker(id, dir);
-      if (heldCreationMarkers.containsKey(id) || inProcessDeletionLeftovers.contains(id)
-          || exists(dir.resolve(DELETION_MARKER_FILE_NAME))) {
+      if (takeOverMarker(id, dir.resolve(CREATION_MARKER_FILE_NAME))
+          || takeOverMarker(id, dir.resolve(DELETION_MARKER_FILE_NAME))) {
         deleteOrMarkDeletionLeftover(id);
         return;
       }
     } finally {
-      releaseCreationMarker(id);
+      releaseMarkers(dir);
     }
     try {
       // no mark, so only an empty directory may go; the system refuses to remove any other
       Files.deleteIfExists(dir);
     } catch (final DirectoryNotEmptyException e) {
-      throw beingCreatedElsewhere(id, e);
+      throw inUseElsewhere(id, e);
     } catch (final IOException e) {
       log.error("Removing the empty directory of dataset {} failed; it stays a deletion leftover", id.value(), e);
       throw new UncheckedIOException("failed to delete " + dir, e);
@@ -451,11 +500,27 @@ class DatasetStorage {
     } catch (final IOException e) {
       throw new UncheckedIOException("failed to delete storage for " + id.value(), e);
     }
-    removeCreationMarker(id);
-    if (exists(deletionMarker)) {
-      delete(deletionMarker);
+    try {
+      removeMarker(creationMarker);
+      if (exists(deletionMarker)) {
+        if (holdsMoreThan(deletionMarker)) {
+          // written behind the walk's back; as long as the marker is there it is no dataset
+          throw new DirectoryNotEmptyException(dir.toString());
+        }
+        if (!removeMarker(deletionMarker)) {
+          Files.delete(deletionMarker); // it could be written but not held
+        }
+      }
+    } catch (final IOException e) {
+      throw new UncheckedIOException("failed to delete storage for " + id.value(), e);
     }
-    delete(dir);
+    try {
+      Files.deleteIfExists(dir);
+    } catch (final DirectoryNotEmptyException e) {
+      throw inUseElsewhere(id, e); // it was empty, so another owner has got at it since
+    } catch (final IOException e) {
+      throw new UncheckedIOException("failed to delete " + dir, e);
+    }
   }
 
   private static void delete(final Path path) {
@@ -467,81 +532,112 @@ class DatasetStorage {
   }
 
   /**
-   * Writes the {@value #DELETION_MARKER_FILE_NAME} marker inside {@code dir}, ignoring it if
-   * already present (a retry of an earlier failed attempt).
+   * Holds the {@value #DELETION_MARKER_FILE_NAME} marker of {@code dir}, writing it if there is none or
+   * taking over the one an earlier failed attempt left.
    *
-   * <p>Best-effort: if writing it fails — most likely for the same reason the walk that is about
-   * to run will also fail, e.g. a permission problem in the directory — the in-process set
-   * remains as the fallback.</p>
+   * <p>Writing is best-effort: if it fails — most likely for the same reason the walk that is about
+   * to run will also fail, e.g. a permission problem in the directory — the id is remembered in this
+   * process if the walk fails, see {@link DirectoryState#BARRED}.</p>
+   *
+   * @throws DatasetStoreLockedException if another owner is creating or deleting the dataset
    */
-  private void writeDeletionMarker(final DatasetId id, final Path dir) {
+  private void holdDeletionMarker(final DatasetId id, final Path dir) {
+    final Path marker = dir.resolve(DELETION_MARKER_FILE_NAME);
+    if (takeOverMarker(id, marker)) {
+      return;
+    }
     try {
-      Files.createFile(dir.resolve(DELETION_MARKER_FILE_NAME));
-    } catch (final FileAlreadyExistsException e) {
-      // already marked by an earlier failed attempt — fine, this is a retry.
+      heldMarkers.put(marker, MarkerFile.write(marker));
+    } catch (final FileAlreadyExistsException | NoSuchFileException e) {
+      throw inUseElsewhere(id, e);
     } catch (final IOException e) {
-      log.warn("Could not write the deletion marker for dataset {}; falling back to in-process tracking, which"
-          + " does not survive a process restart.", id.value(), e);
+      log.warn("Could not write the deletion marker for dataset {}; if the delete fails, only this process knows,"
+          + " until it ends.", id.value(), e);
+      return;
+    }
+    // A creation that began since the caller looked writes its marker first and then looks for this one,
+    // so at least one of the two notices the other and withdraws.
+    try {
+      takeOverMarker(id, dir.resolve(CREATION_MARKER_FILE_NAME));
+    } catch (final DatasetStoreLockedException e) {
+      try {
+        removeMarker(marker);
+      } catch (final IOException markerFailure) {
+        e.addSuppressed(markerFailure);
+      }
+      throw e;
     }
   }
 
   /**
-   * Holds the {@value #CREATION_MARKER_FILE_NAME} marker in {@code dir} if there is one and this
-   * instance does not hold it already, as it does when it undoes its own creation.
+   * Holds {@code marker} if it is there; one this instance holds already, as when it undoes its own
+   * creation, stays held.
    *
-   * @throws DatasetStoreLockedException if another owner holds the marker
+   * @return whether the marker is held now; {@code false} if there is none
+   * @throws DatasetStoreLockedException if another owner holds the marker or has just removed it
    * @throws UncheckedIOException if the marker cannot be examined
    */
-  private void takeOverCreationMarker(final DatasetId id, final Path dir) {
-    final Path marker = dir.resolve(CREATION_MARKER_FILE_NAME);
-    if (heldCreationMarkers.containsKey(id) || !exists(marker)) {
-      return;
+  private boolean takeOverMarker(final DatasetId id, final Path marker) {
+    if (heldMarkers.containsKey(marker)) {
+      return true;
+    }
+    if (!exists(marker)) {
+      return false;
     }
     try {
-      heldCreationMarkers.put(id, CreationMarker.takeOver(marker).orElseThrow(() -> beingCreatedElsewhere(id, null)));
+      heldMarkers.put(marker, takeOver(marker).orElseThrow(() -> inUseElsewhere(id, null)));
+      return true;
     } catch (final NoSuchFileException e) {
-      throw beingCreatedElsewhere(id, e); // finished or cleared away in this very moment
+      throw inUseElsewhere(id, e); // the other owner is done in this very moment: what is there now is not ours
     } catch (final IOException e) {
       throw new UncheckedIOException("cannot take over " + marker, e);
     }
   }
 
-  /** Deletes the creation marker this instance holds for {@code id}, if any, and lets go of it. */
-  private void removeCreationMarker(final DatasetId id) {
-    final CreationMarker marker = heldCreationMarkers.get(id);
-    if (marker == null) {
-      return;
-    }
-    try {
-      marker.remove();
-    } catch (final IOException e) {
-      throw new UncheckedIOException("cannot remove the creation marker of dataset " + id.value(), e);
-    }
-    heldCreationMarkers.remove(id);
+  /** Takes a marker over; package-private so that a test can let another owner act in the middle of it. */
+  Optional<MarkerFile> takeOver(final Path marker) throws IOException {
+    return MarkerFile.takeOver(marker);
   }
 
-  /** Lets go of the creation marker this instance holds for {@code id}, if any; the file stays if it is there. */
-  private void releaseCreationMarker(final DatasetId id) {
-    final CreationMarker marker = heldCreationMarkers.remove(id);
-    if (marker == null) {
-      return;
+  /**
+   * Deletes {@code marker} and lets go of it if this instance holds it; does nothing otherwise.
+   *
+   * @return whether this instance held the marker
+   */
+  private boolean removeMarker(final Path marker) throws IOException {
+    final MarkerFile held = heldMarkers.get(marker);
+    if (held == null) {
+      return false;
     }
-    try {
-      marker.close();
-    } catch (final IOException e) {
-      log.warn("Closing the creation marker of dataset {} failed", id.value(), e);
+    held.remove();
+    heldMarkers.remove(marker);
+    return true;
+  }
+
+  /** Lets go of the markers this instance holds in {@code dir}, if any; files that are there stay. */
+  private void releaseMarkers(final Path dir) {
+    for (final String name : List.of(CREATION_MARKER_FILE_NAME, DELETION_MARKER_FILE_NAME)) {
+      final MarkerFile held = heldMarkers.remove(dir.resolve(name));
+      if (held != null) {
+        try {
+          held.close();
+        } catch (final IOException e) {
+          log.warn("Closing the marker {} in {} failed", name, dir, e);
+        }
+      }
     }
   }
 
   /** Removes what {@link #beginCreation(DatasetId)} made before it failed; nothing else is in the directory yet. */
   private void undoPreparation(final DatasetId id, final boolean directoryIsNew, final RuntimeException failure) {
+    final Path dir = directoryOf(id).toPath();
     try {
-      removeCreationMarker(id);
+      removeMarker(dir.resolve(CREATION_MARKER_FILE_NAME));
       if (directoryIsNew) {
-        Files.deleteIfExists(directoryOf(id).toPath());
+        Files.deleteIfExists(dir);
       }
-    } catch (final IOException | UncheckedIOException e) {
-      releaseCreationMarker(id);
+    } catch (final IOException e) {
+      releaseMarkers(dir);
       failure.addSuppressed(e);
     }
   }
@@ -558,20 +654,26 @@ class DatasetStorage {
     }
   }
 
-  private static DatasetStoreLockedException beingCreatedElsewhere(final DatasetId id, final Throwable cause) {
-    return new DatasetStoreLockedException("dataset '" + id.value() + "' is being created by another owner of the"
-        + " storage (another lifecycle over the same storage root, in this or another process)", cause);
+  private static DatasetStoreLockedException inUseElsewhere(final DatasetId id, final Throwable cause) {
+    return new DatasetStoreLockedException(
+        "dataset '" + id.value() + "' is being created or deleted by another owner of"
+            + " the storage (another lifecycle over the same storage root, in this or another process)",
+        cause);
   }
 
   private static boolean isEmpty(final Path dir) throws IOException {
     try (Stream<Path> entries = Files.list(dir)) {
       return entries.findAny().isEmpty();
+    } catch (final UncheckedIOException e) {
+      throw e.getCause(); // reading on failed after opening the directory
     }
   }
 
   private static boolean holdsMoreThan(final Path file) throws IOException {
     try (Stream<Path> entries = Files.list(file.getParent())) {
       return entries.anyMatch(entry -> !entry.equals(file));
+    } catch (final UncheckedIOException e) {
+      throw e.getCause(); // reading on failed after opening the directory
     }
   }
 
