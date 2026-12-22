@@ -21,9 +21,13 @@ import io.kogn.rdf.terms.ReadableGraph;
  * {@link ShaclValidationException} naming it; it must not hand out a report that conforms because
  * something was never checked. That holds for every term of the SHACL namespace — SHACL Core,
  * SHACL-SPARQL, the SHACL Advanced Features, SHACL-JS, and terms the backend does not know at all —
- * and for an entailment regime ({@code sh:entailment}) the backend does not support. So a shapes
- * graph that passes is evaluated in full. Which constructs a backend rejects is part of its
- * implementation's documentation.</p>
+ * and for an entailment regime ({@code sh:entailment}) the backend does not support. So every
+ * construct of a shapes graph that passes takes part in the evaluation. Which constructs a backend
+ * rejects is part of its implementation's documentation.</p>
+ *
+ * <p>This is a promise about constructs, not about defects of a backend: one that evaluates a
+ * construct can still get a result wrong for particular data. An implementation that knows of such a
+ * case names it in its documentation.</p>
  *
  * <p>Terms that ask for no validation are accepted: non-validating properties such as
  * {@code sh:name} or {@code sh:order}, and declarations nothing uses. A predicate outside the SHACL

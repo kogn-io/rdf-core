@@ -32,7 +32,6 @@ import org.eclipse.rdf4j.sail.SailConnection;
 import org.eclipse.rdf4j.sail.memory.MemoryStore;
 import org.eclipse.rdf4j.sail.shacl.ShaclValidator;
 import org.eclipse.rdf4j.sail.shacl.ast.ShaclUnsupportedException;
-import org.eclipse.rdf4j.sail.shacl.results.ValidationReport;
 
 import io.kogn.rdf.rdf4j.shacl.internal.GraphModelConverter;
 import io.kogn.rdf.shacl.Severity;
@@ -76,6 +75,20 @@ import io.kogn.rdf.terms.SimpleRdf;
  *   <li>a query of a {@code sh:sparql} constraint or a {@code sh:SPARQLTarget} that calls a function
  *       RDF4J does not know, one declared as {@code sh:SPARQLFunction} included, or that reads
  *       {@code $shapesGraph};</li>
+ *   <li>such a query that does not parse or is no {@code SELECT}, whether or not a shape reaches
+ *       it;</li>
+ *   <li>a {@code sh:sparql} query on a property shape that uses the variable {@code PATH} in any
+ *       spelling but {@code $PATH} between two spaces, the only one RDF4J replaces by the path;
+ *       {@code ?PATH}, the same variable in SPARQL, would stay unbound and match any predicate;</li>
+ *   <li>a {@code sh:SPARQLTarget} query that can return a row without {@code ?this}, because it does
+ *       not project the variable or binds it only in an {@code OPTIONAL} or in one branch of a
+ *       {@code UNION}; RDF4J would report on nodes that are no target;</li>
+ *   <li>{@code sh:node} with a property shape, i.e. a shape that has a {@code sh:path}, as its value.
+ *       SHACL wants a node shape there, and RDF4J would ignore the path. To follow it, use
+ *       {@code sh:property};</li>
+ *   <li>{@code sh:or} and {@code sh:alternativePath} with an empty list, which RDF4J takes for
+ *       satisfied. An empty {@code sh:and}, {@code sh:in}, {@code sh:languageIn} or
+ *       {@code sh:ignoredProperties} is evaluated as SHACL says;</li>
  *   <li>any {@code sh:entailment}: this adapter supports no entailment regime;</li>
  *   <li>a {@code sh:target} not typed {@code sh:SPARQLTarget} — one of a custom
  *       {@code sh:SPARQLTargetType}, a {@code sh:JSTarget}, a DASH target such as
@@ -104,7 +117,7 @@ import io.kogn.rdf.terms.SimpleRdf;
  * too: only {@code sh:entailment sh:Rules} asks a validation to apply rules. So does
  * {@code sh:resultAnnotation}, whose values {@link ShaclResult} has no place for.</p>
  *
- * <p>What this check cannot tell:</p>
+ * <p>What this check cannot tell, and what else to know:</p>
  *
  * <ul>
  *   <li>A predicate outside the {@code sh:} namespace has no meaning in SHACL. Apart from the DASH
@@ -113,7 +126,19 @@ import io.kogn.rdf.terms.SimpleRdf;
  *   <li>SPARQL queries are evaluated as RDF4J does with {@code $this} and {@code $currentShape}
  *       bound. The restrictions SHACL puts on them (no {@code MINUS}, no {@code VALUES}, subqueries
  *       returning {@code $this}, no assignment to it) are not checked.</li>
- *   <li>{@code owl:imports} is not followed, as described under "Shapes-graph links".</li>
+ *   <li>RDF4J can lose a result where two focus nodes reach the same value node. It then reports the
+ *       result for one of them only. Known cases are a property shape nested in the {@code sh:and} or
+ *       {@code sh:or} of another property shape, and {@code sh:node} with a closed shape that has a
+ *       {@code sh:property}. Usually the report still does not conform, as the other result is there;
+ *       inside a {@code sh:qualifiedValueShape} the lost result can make it conform. Such shapes are
+ *       common and mostly evaluated correctly, so they are not rejected.</li>
+ *   <li>{@code owl:imports} is not followed, as described under "Shapes-graph links". That includes
+ *       the prefixes of a query: only what the ontology named by {@code sh:prefixes} declares itself
+ *       with {@code sh:declare} counts. A prefix it merely imports is unknown, and the query is
+ *       rejected.</li>
+ *   <li>The query of a {@code sh:SPARQLTarget} cannot have a {@code PREFIX} of its own, since RDF4J
+ *       embeds it as a subquery; the validation then fails with RDF4J's message. Declare the prefix
+ *       with {@code sh:prefixes} and {@code sh:declare}. A {@code sh:sparql} query may have one.</li>
  * </ul>
  *
  * <h2>Two details RDF4J reads differently from SHACL</h2>
@@ -125,12 +150,12 @@ import io.kogn.rdf.terms.SimpleRdf;
  * {@code rdfs:Class}. And a {@code sh:sparql} constraint that is {@code sh:deactivated} is skipped,
  * where RDF4J would still run it.</p>
  *
- * <h2>Every result is reported</h2>
+ * <h2>The number of results is not capped</h2>
  *
  * <p>RDF4J caps the validation results it reports, by default at 1000 per constraint. This
  * adapter lifts both the per-constraint and the total cap, so {@link ShaclReport#results()}
- * lists every result: a data graph with 1500 violations of one constraint yields 1500
- * results. The report grows with the number of violations; a caller validating large,
+ * lists every result RDF4J finds: a data graph with 1500 violations of one constraint yields 1500
+ * results. The ones it loses on a shared value node are described above. The report grows with the number of violations; a caller validating large,
  * possibly very broken data holds all of them in memory at once.</p>
  *
  * <h2>Where RDFS axioms may live</h2>
@@ -288,16 +313,7 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
       requireWellFormedLists(shapesModel);
       UnsupportedConstructs.reject(shapesModel);
       Sail shapesSail = toSail(shapesModel, services, sails);
-      ValidationReport backendReport = ShaclValidator.builder()
-          .setRdfsSubClassReasoning(options.rdfsSubClassReasoning())
-          .setEclipseRdf4jShaclExtensions(false)
-          .setDashDataShapes(false)
-          .setValidationResultsLimitPerConstraint(NO_LIMIT)
-          .setValidationResultsLimitTotal(NO_LIMIT)
-          .withShapes(shapesSail)
-          .build()
-          .validate(dataSail);
-      report = toShaclReport(backendReport);
+      report = toShaclReport(runBackend(dataSail, shapesSail, options));
     } catch (RuntimeException | Error e) {
       if (isStackOverflow(e)) {
         throw outOfStack(e);
@@ -316,6 +332,28 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
     }
     rejectServiceCalls(services, null);
     return report;
+  }
+
+  /**
+   * Lets RDF4J validate and returns its report. The port keeps {@link NullPointerException} for a
+   * {@code null} argument, so one RDF4J runs into — on a target row without {@code ?this}, say — is
+   * translated here, where only RDF4J's code runs.
+   */
+  private static Model runBackend(Sail data, Sail shapes, ValidationOptions options) {
+    try {
+      return ShaclValidator.builder()
+          .setRdfsSubClassReasoning(options.rdfsSubClassReasoning())
+          .setEclipseRdf4jShaclExtensions(false)
+          .setDashDataShapes(false)
+          .setValidationResultsLimitPerConstraint(NO_LIMIT)
+          .setValidationResultsLimitTotal(NO_LIMIT)
+          .withShapes(shapes)
+          .build()
+          .validate(data)
+          .asModel();
+    } catch (NullPointerException e) {
+      throw new ShaclValidationException("SHACL validation could not be completed: " + e.getMessage(), e);
+    }
   }
 
   /** Whether {@code failure} is a stack overflow or was caused by one; RDF4J and its caches wrap them. */
@@ -580,8 +618,7 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
     return sail;
   }
 
-  private static ShaclReport toShaclReport(ValidationReport report) {
-    Model model = report.asModel();
+  private static ShaclReport toShaclReport(Model model) {
     List<ShaclResult> results = model.filter(null, RDF.TYPE, SHACL.VALIDATION_RESULT)
         .subjects()
         .stream()

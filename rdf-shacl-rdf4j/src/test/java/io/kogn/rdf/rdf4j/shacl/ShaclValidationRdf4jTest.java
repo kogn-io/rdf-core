@@ -906,6 +906,29 @@ class ShaclValidationRdf4jTest {
         .satisfies(thrown -> assertThat(thrown.getSuppressed()).containsExactly(shutDownFailure));
   }
 
+  /** The port keeps NullPointerException for a null argument; RDF4J raises one for a target row without ?this. */
+  @Test
+  void nullPointerExceptionOfTheBackendSurfacesAsTheNeutralValidationException() {
+    NullPointerException backendFailure = new NullPointerException("object must not be null");
+    ShaclValidationRdf4j failingRun = new ShaclValidationRdf4j(() -> new MemoryStore() {
+      private boolean loaded;
+
+      @Override
+      public NotifyingSailConnection getConnection() {
+        if (loaded) {
+          throw backendFailure;
+        }
+        loaded = true;
+        return super.getConnection();
+      }
+    });
+
+    assertThatThrownBy(
+        () -> failingRun.validate(rdf.createGraph(), personShapeRequiringName(), ValidationOptions.defaults()))
+        .isInstanceOf(ShaclValidationException.class)
+        .hasRootCause(backendFailure);
+  }
+
   @Test
   void failingSailShutDownAfterASuccessfulRunSurfacesAsTheNeutralValidationException() {
     SailException shutDownFailure = new SailException("shut down failed");
