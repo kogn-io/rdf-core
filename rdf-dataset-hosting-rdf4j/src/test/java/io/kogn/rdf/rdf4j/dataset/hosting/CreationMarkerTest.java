@@ -22,10 +22,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * Tests for {@link MarkerFile}: a lock only counts if the file it is on is still the one at the path. The
+ * Tests for {@link CreationMarker}: a lock only counts if the file it is on is still the one at the path. The
  * other owner acts at a fixed point, between opening the file and locking it.
  */
-class MarkerFileTest {
+class CreationMarkerTest {
 
   /** What another owner does to a marker file somebody has just opened. */
   enum Interference {
@@ -80,7 +80,7 @@ class MarkerFileTest {
   void takeOver_fileGoneBeforeTheLock_fails(final Interference interference) throws Exception {
     Files.createFile(marker);
 
-    assertThatThrownBy(() -> MarkerFile.takeOver(marker, interference.on(marker)))
+    assertThatThrownBy(() -> CreationMarker.takeOver(marker, interference.on(marker)))
         .isInstanceOf(NoSuchFileException.class);
 
     assertOtherOwnersFileUntouched(interference);
@@ -88,21 +88,13 @@ class MarkerFileTest {
 
   @ParameterizedTest
   @EnumSource(Interference.class)
-  @DisplayName("writing fails if the file at the path is no longer the one that was created")
-  void write_fileGoneBeforeTheLock_fails(final Interference interference) throws Exception {
-    assertThatThrownBy(() -> MarkerFile.write(marker, interference.on(marker))).isInstanceOf(NoSuchFileException.class);
+  @DisplayName("confirming fails if the file at the path is no longer the one that was created")
+  void confirm_fileReplaced_fails(final Interference interference) throws Exception {
+    try (CreationMarker created = CreationMarker.create(marker)) {
+      interference.on(marker).run();
 
-    assertOtherOwnersFileUntouched(interference);
-  }
-
-  @ParameterizedTest
-  @EnumSource(Interference.class)
-  @DisplayName("a file that is gone is not reported as a marker nobody holds")
-  void isHeld_fileGoneBeforeTheLock_fails(final Interference interference) throws Exception {
-    Files.createFile(marker);
-
-    assertThatThrownBy(() -> MarkerFile.isHeld(marker, interference.on(marker)))
-        .isInstanceOf(NoSuchFileException.class);
+      assertThatThrownBy(created::confirm).isInstanceOf(NoSuchFileException.class);
+    }
 
     assertOtherOwnersFileUntouched(interference);
   }
@@ -112,7 +104,7 @@ class MarkerFileTest {
       assertThat(marker).doesNotExist();
     } else {
       assertThat(marker).hasContent("another owner's");
-      assertThat(MarkerFile.isHeld(marker)).isFalse(); // nothing of the failed attempt is still held
+      assertThat(CreationMarker.isHeld(marker)).isFalse(); // nothing of the failed attempt is still held
     }
   }
 
@@ -120,11 +112,12 @@ class MarkerFileTest {
   @DisplayName("a held marker is held for another process too, also after it was looked at through a symbolic link")
   void isHeld_throughSymbolicLink_keepsTheLock() throws Exception {
     final Path alias = Files.createSymbolicLink(tmp.resolve("alias"), marker.getParent());
-    try (MarkerFile held = MarkerFile.write(marker)) {
+    try (CreationMarker held = CreationMarker.create(marker)) {
+      held.confirm();
       assertThat(heldForAnotherProcess()).isTrue();
 
-      assertThat(MarkerFile.isHeld(alias.resolve(".marker"))).isTrue();
-      assertThat(MarkerFile.takeOver(alias.resolve(".marker"))).isEmpty();
+      assertThat(CreationMarker.isHeld(alias.resolve(".marker"))).isTrue();
+      assertThat(CreationMarker.takeOver(alias.resolve(".marker"))).isEmpty();
 
       assertThat(heldForAnotherProcess()).isTrue();
     }
@@ -136,7 +129,7 @@ class MarkerFileTest {
   void takeOver_abandonedMarker_isHeldUntilRemoved() throws Exception {
     Files.createFile(marker);
 
-    final MarkerFile held = MarkerFile.takeOver(marker).orElseThrow();
+    final CreationMarker held = CreationMarker.takeOver(marker).orElseThrow();
     assertThat(heldForAnotherProcess()).isTrue();
     held.remove();
 
@@ -163,7 +156,7 @@ class MarkerFileTest {
     static final int FREE = 11;
 
     public static void main(final String[] args) throws IOException {
-      System.exit(MarkerFile.isHeld(Path.of(args[0])) ? HELD : FREE);
+      System.exit(CreationMarker.isHeld(Path.of(args[0])) ? HELD : FREE);
     }
   }
 }

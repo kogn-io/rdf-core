@@ -409,11 +409,11 @@ Settled semantics worth knowing before consuming it:
   another process, the creator holds an operating-system lock on that file, which
   vanishes with the process: while it is held, neither listing names the
   identifier, and `acquire`, `delete` and `clearDeletionLeftover` refuse it with
-  `DatasetStoreLockedException`. A delete holds its `.deleting` file the same way.
-  A lock counts only once a random token written through it has been read back
-  through the path: an owner that finishes removes the file, and a lock taken on
-  a file that is no longer there says nothing about the dataset that is. In doubt
-  nothing is deleted. A dataset without the file is intact, whatever
+  `DatasetStoreLockedException`. Whoever clears such a leftover away locks the
+  file first and checks that it still is the one at the path, so a dataset
+  completed in that moment is refused, not deleted. Beyond that, several owners
+  working on the same dataset at the same time are not coordinated: one lifecycle
+  per storage location is the contract. A dataset without the file is intact, whatever
   version wrote it. The marker covers the death of the process; after a power
   failure a dataset's content is as durable as the `NativeStore` makes it.
 - **A `delete` that fails does not leave an acquirable dataset.** Removing a

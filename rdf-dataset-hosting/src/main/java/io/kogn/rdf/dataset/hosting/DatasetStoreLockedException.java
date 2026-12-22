@@ -17,7 +17,7 @@ import io.kogn.rdf.dataset.DatasetStorageException;
  * of the <em>same</em> lifecycle never block {@code acquire} — and not a defect of the
  * dataset: the store is intact and opens again once its owner has shut it down.</p>
  *
- * <p>The same exception answers for a dataset another owner is still creating or deleting, to {@code acquire} as
+ * <p>The same exception answers for a dataset another owner is still creating, to {@code acquire} as
  * well as to an attempt to delete it or to clear it away as a leftover.</p>
  *
  * <p>This is the neutral, backend-independent form of the backend's lock signal; the original, if the

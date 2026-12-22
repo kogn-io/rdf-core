@@ -69,6 +69,7 @@ import io.kogn.rdf.dataset.hosting.DatasetStoreConfig.Persistence;
 import io.kogn.rdf.dataset.hosting.DatasetStoreLockedException;
 import io.kogn.rdf.rdf4j.RDF4JFactory;
 import io.kogn.rdf.rdf4j.RDF4JIRI;
+import io.kogn.rdf.rdf4j.dataset.hosting.DatasetStorage.DirectoryState;
 import io.kogn.rdf.terms.Graph;
 import io.kogn.rdf.terms.IRI;
 
@@ -1679,20 +1680,19 @@ class DatasetLifecycleRdf4jTest {
       assertThat(seeds).hasValue(1);
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {".creating", ".deleting"})
+    @Test
     @DisplayName("a dataset another owner completes while its marker is being taken over is refused and stays")
-    void markerRemovedWhileTakingItOver_datasetIsLeftAlone(final String marker) throws Exception {
+    void markerRemovedWhileTakingItOver_datasetIsLeftAlone() throws Exception {
       final DatasetLifecycleRdf4j owner = seeding();
       owner.acquire(id).close();
       owner.shutDownAll();
-      final Path markerFile = directory.resolve(marker);
+      final Path markerFile = directory.resolve(CREATION_MARKER);
       final DatasetLifecycleRdf4j late = new DatasetLifecycleRdf4j(new DatasetStoreConfig(Persistence.PERSISTENT),
           new DatasetStorage(root) {
             @Override
-            Optional<MarkerFile> takeOver(final Path file) throws IOException {
+            Optional<CreationMarker> takeOver(final Path file) throws IOException {
               // the other owner is done at this very moment and opens the dataset
-              return MarkerFile.takeOver(file, () -> {
+              return CreationMarker.takeOver(file, () -> {
                 deleteUnchecked(file);
                 owner.acquire(id).close();
               });
@@ -1724,29 +1724,129 @@ class DatasetLifecycleRdf4jTest {
     }
 
     @Test
-    @DisplayName("nobody joins a delete another owner is in the middle of")
-    void deletionRunningElsewhere_isLeftAlone() {
+    @DisplayName("a blank creation marker in a dataset is removed, not taken as a reason to delete the dataset")
+    void blankCreationMarker_inIntactDataset_neverDeletesIt() throws Exception {
+      final DatasetLifecycleRdf4j lc = seeding();
+      lc.acquire(id).close();
+      lc.shutDownAll();
+      // whoever wrote it died between creating the file and writing its token, so it created nothing here
+      Files.createFile(directory.resolve(CREATION_MARKER));
+
+      assertThatThrownBy(() -> lc.clearDeletionLeftover(id)).isInstanceOf(DatasetStoreLockedException.class);
+
+      assertThat(lc.list()).containsExactly(id);
+      try (DatasetHandle ds = lc.acquire(id)) {
+        assertThat(ds.sparqlQuery().ask(ASK_BOTH_SEEDS)).isTrue();
+      }
+      assertThat(seeds).hasValue(1);
+    }
+
+    @Test
+    @DisplayName("a blank creation marker alone in its directory is a leftover that acquire clears away")
+    void blankCreationMarker_alone_isCleared() throws Exception {
+      Files.createDirectories(directory);
+      Files.createFile(directory.resolve(CREATION_MARKER));
+      final DatasetLifecycleRdf4j lc = seeding();
+      assertThat(lc.listDeletionLeftovers()).containsExactly(id);
+
+      try (DatasetHandle ds = lc.acquire(id)) {
+        assertThat(ds.sparqlQuery().ask(ASK_BOTH_SEEDS)).isTrue();
+      }
+    }
+
+    /** The storage of a lifecycle that is interrupted by {@code action} just before it looks for the first marker. */
+    private DatasetStorage interruptedBeforeTheMarkers(final DirectoryState firstSeen, final Runnable action) {
+      return new DatasetStorage(root) {
+        private boolean stateWasSeen = firstSeen == null;
+        private boolean interrupted;
+
+        @Override
+        DirectoryState stateOf(final DatasetId candidate) {
+          if (!stateWasSeen) {
+            stateWasSeen = true;
+            return firstSeen;
+          }
+          return super.stateOf(candidate);
+        }
+
+        @Override
+        boolean exists(final Path path) {
+          if (!interrupted && path.getFileName().toString().startsWith(".")) {
+            interrupted = true;
+            action.run();
+          }
+          return super.exists(path);
+        }
+      };
+    }
+
+    @Test
+    @DisplayName("a dataset that disappears while its state is being determined is created anew, hook included")
+    void acquire_directoryDisappearsWhileLookingForMarkers_isSeeded() {
       final DatasetLifecycleRdf4j other = new DatasetLifecycleRdf4j(new DatasetStoreConfig(Persistence.PERSISTENT),
           root);
-      final AtomicInteger refused = new AtomicInteger();
+      other.acquire(id).close();
+      other.shutDownAll(); // so that no store lock stands in for the check
+      final DatasetLifecycleRdf4j lc = seeding(interruptedBeforeTheMarkers(null, () -> other.delete(id)),
+          graphStore -> {
+          }, DatasetLifecycleRdf4j::shutDownIfInitialized);
+
+      try (DatasetHandle ds = lc.acquire(id)) {
+        assertThat(ds.sparqlQuery().ask(ASK_BOTH_SEEDS)).isTrue();
+      }
+      assertThat(seeds).hasValue(1);
+    }
+
+    @Test
+    @DisplayName("a dataset that turns up and disappears again while one is being created is not taken for existing")
+    void acquire_directoryDisappearsWhileBeginningTheCreation_isRefused() {
+      final DatasetLifecycleRdf4j other = new DatasetLifecycleRdf4j(new DatasetStoreConfig(Persistence.PERSISTENT),
+          root);
+      other.acquire(id).close();
+      other.shutDownAll(); // so that no store lock stands in for the check
+      final DatasetLifecycleRdf4j lc = seeding(
+          interruptedBeforeTheMarkers(DirectoryState.ABSENT, () -> other.delete(id)), graphStore -> {
+          }, DatasetLifecycleRdf4j::shutDownIfInitialized);
+
+      assertThatThrownBy(() -> lc.acquire(id)).isInstanceOf(DatasetStoreLockedException.class);
+
+      try (DatasetHandle ds = lc.acquire(id)) {
+        assertThat(ds.sparqlQuery().ask(ASK_BOTH_SEEDS)).isTrue();
+      }
+      assertThat(seeds).hasValue(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {".creating", ".deleting"})
+    @DisplayName("taking a leftover's marker over writes nothing, so a leftover can go when the disk is full")
+    void leftover_isTakenOverWithoutWriting(final String marker) throws Exception {
+      final DatasetLifecycleRdf4j creator = seeding();
+      creator.acquire(id).close();
+      creator.shutDownAll();
+      final Path markerFile = Files.createFile(directory.resolve(marker));
+      final AtomicReference<String> contentAtTheEnd = new AtomicReference<>();
       final DatasetLifecycleRdf4j lc = seeding(new DatasetStorage(root) {
         @Override
         void deleteDirectory(final DatasetId toDelete) {
-          for (final ThrowingCallable call : List.<ThrowingCallable>of(() -> other.acquire(id),
-              () -> other.clearDeletionLeftover(id), () -> other.delete(id))) {
-            assertThatThrownBy(call).isInstanceOf(DatasetStoreLockedException.class);
-            refused.incrementAndGet();
-          }
+          // the lock is on this process, reading the file through another channel does no harm in a test
+          contentAtTheEnd.set(readUnchecked(markerFile));
           super.deleteDirectory(toDelete);
         }
       }, graphStore -> {
       }, DatasetLifecycleRdf4j::shutDownIfInitialized);
-      lc.acquire(id).close();
 
       lc.delete(id);
 
-      assertThat(refused).hasValue(3);
+      assertThat(contentAtTheEnd).hasValue("");
       assertThat(root).isEmptyDirectory();
+    }
+
+    private String readUnchecked(final Path file) {
+      try {
+        return Files.readString(file);
+      } catch (final IOException e) {
+        throw new UncheckedIOException(e);
+      }
     }
 
     @Test

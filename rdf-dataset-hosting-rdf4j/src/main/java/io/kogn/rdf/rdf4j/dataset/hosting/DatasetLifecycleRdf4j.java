@@ -59,7 +59,7 @@ import lombok.extern.slf4j.Slf4j;
  * {@code storageRoot} therefore do not share the physical store: the second one's
  * {@link #acquire(DatasetId)} of the same {@link DatasetId} fails with a
  * {@link DatasetStoreLockedException}, the RDF4J lock signal kept as its cause.
- * While the owner is still creating or deleting the dataset, {@code acquire}, {@link #delete(DatasetId)} and
+ * While the owner is still creating the dataset, {@code acquire}, {@link #delete(DatasetId)} and
  * {@link #clearDeletionLeftover(DatasetId)} all fail with that exception. A refused {@code acquire} takes no
  * lease, runs no on-create hook and removes nothing, not even a store it took for new because
  * the other owner created it in the same moment. An {@code IN_MEMORY} store has no directory and
@@ -72,6 +72,11 @@ import lombok.extern.slf4j.Slf4j;
  * the readers see the same store. The lock is held by the operating-system process,
  * so a second JVM over the same directory fails the same way; no in-process
  * arrangement can avoid that.</p>
+ *
+ * <p>What this class promises about {@code acquire} and the on-create hook holds for that one owner.
+ * Several owners at work on the <em>same</em> id at the same time are not coordinated beyond the
+ * refusals above: if one deletes a dataset that another is just opening, the other may end up with an
+ * empty store the hook has not seen.</p>
  *
  * <h2>In-flight protection</h2>
  *
@@ -121,7 +126,7 @@ import lombok.extern.slf4j.Slf4j;
  * tell what the delete left from a dataset another owner of the storage has created there since, so
  * neither {@code acquire} nor {@link #clearDeletionLeftover(DatasetId)} removes anything: both refuse
  * the id with an {@link IllegalStateException}, and repeating {@link #delete(DatasetId)} is the way
- * on. Like the creation marker, the file is locked while the delete is running. If only the emptied directory
+ * on. If only the emptied directory
  * itself cannot be removed, the empty directory is the mark. The markers and the walk
  * are the business of {@link DatasetStorage}.</p>
  *
@@ -141,7 +146,7 @@ import lombok.extern.slf4j.Slf4j;
  * {@link #clearDeletionLeftover(DatasetId)} retries the cleanup without creating
  * anything in place of the leftover — the way to clear a leftover away when no caller
  * wants the dataset back. It refuses an id with a directory that is neither marked nor empty, which is an
- * intact dataset, an id another owner is creating or deleting, and an id held open by this instance.</p>
+ * intact dataset, an id another owner is still creating, and an id held open by this instance.</p>
  *
  * <h2>Path safety</h2>
  *
@@ -286,7 +291,7 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
    *     lifecycle is {@code PERSISTENT}
    * @throws IllegalStateException if there is a deletion leftover that could not be cleaned up
    * @throws DatasetStoreLockedException if another lifecycle, in this process or another one, holds the
-   *     dataset's {@link NativeStore} open, or is creating or deleting the dataset — see "One instance per storage location" above
+   *     dataset's {@link NativeStore} open, or is creating the dataset — see "One instance per storage location" above
    * @throws UncheckedIOException if the state of the dataset's storage cannot be determined
    *     (the storage is then left untouched), or if the directory of a new dataset cannot be prepared
    */
@@ -359,7 +364,7 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
    * @throws IllegalArgumentException if {@code id} is longer than 191 bytes in UTF-8 and this
    *     lifecycle is {@code PERSISTENT}
    * @throws DatasetStoreLockedException if another lifecycle, in this process or another one, is
-   *     creating or deleting the dataset; nothing is removed
+   *     creating the dataset; nothing is removed
    * @throws UncheckedIOException if removing the dataset's storage fails, leaving it half gone, or if
    *     it cannot be determined whether there is any storage to remove
    */
@@ -451,7 +456,7 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
    * @throws IllegalStateException if this instance holds the dataset open, or its directory holds
    *     something that carries no mark of a leftover
    * @throws DatasetStoreLockedException if another lifecycle, in this process or another one, is
-   *     creating or deleting the dataset; nothing is removed
+   *     creating the dataset; nothing is removed
    * @throws UncheckedIOException if the cleanup fails, or if the state of the dataset's storage
    *     cannot be determined
    */
