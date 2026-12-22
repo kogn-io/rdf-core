@@ -60,7 +60,6 @@
 		<rdf4j.version>6.2.0-M4</rdf4j.version>
 		<slf4j.version>2.0.20</slf4j.version>
 		<lombok.version>1.18.48</lombok.version>
-		<jmolecules.version>2.1.0</jmolecules.version>
 		<!-- rdf-cid only: RDFC-1.0 canonicalization (ni-rdf/1). The content hash
 		     (SHA3-256) and its base64url encoding are JDK-native, no extra dependency. -->
 		<titanium-rdfc.version>4.1.1</titanium-rdfc.version>
@@ -207,11 +206,6 @@
 				<groupId>org.projectlombok</groupId>
 				<artifactId>lombok</artifactId>
 				<version>${lombok.version}</version>
-			</dependency>
-			<dependency>
-				<groupId>org.jmolecules</groupId>
-				<artifactId>jmolecules-ddd</artifactId>
-				<version>${jmolecules.version}</version>
 			</dependency>
 			<dependency>
 				<groupId>com.apicatalog</groupId>

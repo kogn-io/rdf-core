@@ -29,12 +29,6 @@
 			<scope>provided</scope>
 		</dependency>
 
-		<!-- JMolecules for DDD annotations -->
-		<dependency>
-			<groupId>org.jmolecules</groupId>
-			<artifactId>jmolecules-ddd</artifactId>
-		</dependency>
-
 		<!-- JUnit 5 for testing -->
 		<dependency>
 			<groupId>org.junit.jupiter</groupId>
