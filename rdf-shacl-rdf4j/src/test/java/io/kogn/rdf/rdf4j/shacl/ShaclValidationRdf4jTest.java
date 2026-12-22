@@ -18,9 +18,8 @@ import org.eclipse.rdf4j.model.Resource;
 import org.eclipse.rdf4j.model.impl.LinkedHashModel;
 import org.eclipse.rdf4j.model.util.Values;
 import org.eclipse.rdf4j.model.vocabulary.SHACL;
-import org.eclipse.rdf4j.sail.SailConnection;
+import org.eclipse.rdf4j.sail.NotifyingSailConnection;
 import org.eclipse.rdf4j.sail.SailException;
-import org.eclipse.rdf4j.sail.helpers.SailWrapper;
 import org.eclipse.rdf4j.sail.memory.MemoryStore;
 import org.eclipse.rdf4j.sail.shacl.ast.ShaclUnsupportedException;
 import org.junit.jupiter.api.Test;
@@ -1017,7 +1016,7 @@ class ShaclValidationRdf4jTest {
   @Test
   void failingSailShutDownDoesNotMaskTheOriginalException() {
     SailException shutDownFailure = new SailException("shut down failed");
-    ShaclValidationRdf4j failingShutDown = new ShaclValidationRdf4j(() -> new SailWrapper(new MemoryStore()) {
+    ShaclValidationRdf4j failingShutDown = new ShaclValidationRdf4j(() -> new MemoryStore() {
       @Override
       public void shutDown() {
         super.shutDown();
@@ -1036,7 +1035,7 @@ class ShaclValidationRdf4jTest {
   @Test
   void failingSailShutDownAfterASuccessfulRunSurfacesAsTheNeutralValidationException() {
     SailException shutDownFailure = new SailException("shut down failed");
-    ShaclValidationRdf4j failingShutDown = new ShaclValidationRdf4j(() -> new SailWrapper(new MemoryStore()) {
+    ShaclValidationRdf4j failingShutDown = new ShaclValidationRdf4j(() -> new MemoryStore() {
       @Override
       public void shutDown() {
         super.shutDown();
@@ -1054,9 +1053,9 @@ class ShaclValidationRdf4jTest {
   @Test
   void sailThatFailsWhileLoadingIsShutDown() {
     AtomicBoolean shutDown = new AtomicBoolean();
-    ShaclValidationRdf4j failingLoad = new ShaclValidationRdf4j(() -> new SailWrapper(new MemoryStore()) {
+    ShaclValidationRdf4j failingLoad = new ShaclValidationRdf4j(() -> new MemoryStore() {
       @Override
-      public SailConnection getConnection() {
+      public NotifyingSailConnection getConnection() {
         throw new SailException("no connection");
       }
 

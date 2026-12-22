@@ -27,7 +27,6 @@ import org.eclipse.rdf4j.model.vocabulary.DASH;
 import org.eclipse.rdf4j.model.vocabulary.RDF;
 import org.eclipse.rdf4j.model.vocabulary.RSX;
 import org.eclipse.rdf4j.model.vocabulary.SHACL;
-import org.eclipse.rdf4j.query.algebra.evaluation.federation.FederatedServiceResolverClient;
 import org.eclipse.rdf4j.sail.Sail;
 import org.eclipse.rdf4j.sail.SailConnection;
 import org.eclipse.rdf4j.sail.memory.MemoryStore;
@@ -186,20 +185,21 @@ import io.kogn.rdf.terms.SimpleRdf;
  *
  * <p>Validation opens no network connection. A SPARQL query in the shapes graph — of a
  * {@code sh:sparql} constraint or a {@code sh:SPARQLTarget} — that calls {@code SERVICE} ends the
- * run with a {@link ShaclValidationException} naming the endpoint. That includes
+ * run with a {@link ShaclValidationException} naming the endpoint, whatever the endpoint is: an
+ * IRI, a value that is none, or an unbound variable. That includes
  * {@code SERVICE SILENT}: SPARQL would carry on as if the call had matched, and the report would
  * rest on an answer nobody gave. A call is refused when the evaluation reaches it; a query with
  * no node to check makes none.</p>
  *
  * <h2>Long lists and deep nesting are limited by the stack</h2>
  *
- * <p>RDF4J recurses once or more per entry of an {@code sh:in} list, per level of a path expression
- * and per level of nested shapes. Shapes too long or too deep for the stack of the calling thread
- * are rejected with a {@link ShaclValidationException} whose cause chain ends in the
- * {@link StackOverflowError}. There is no fixed limit: it depends on the stack size of the thread
- * ({@code -Xss}). As an order of magnitude, a 1 MB stack holds an {@code sh:in} list of a
- * thousand entries and a nesting of a few hundred levels. A caller that needs more runs the
- * validation on a thread with a larger stack.</p>
+ * <p>RDF4J recurses once or more per entry of an {@code sh:in} list and per level of a path
+ * expression, of nested shapes and of a nested expression in a SPARQL query. A shapes graph too
+ * long or too deep for the stack of the calling thread is rejected with a
+ * {@link ShaclValidationException} whose cause chain ends in the {@link StackOverflowError}. There
+ * is no fixed limit: it depends on the stack size of the thread ({@code -Xss}). As an order of
+ * magnitude, a 1 MB stack holds an {@code sh:in} list of a thousand entries and a nesting of a few
+ * hundred levels. A caller that needs more runs the validation on a thread with a larger stack.</p>
  *
  * <h2>Shapes-graph links are ignored</h2>
  *
@@ -240,7 +240,7 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
   }
 
   /** Supplies a fresh, uninitialized sail for each input graph of one validation run. */
-  private final Supplier<Sail> sailFactory;
+  private final Supplier<MemoryStore> sailFactory;
 
   /** Creates a new RDF4J-backed SHACL validator. */
   public ShaclValidationRdf4j() {
@@ -251,7 +251,7 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
    * Creates a validator that loads the input graphs into sails from {@code sailFactory}, so a
    * test can reach the failure paths of loading and shutting down a sail.
    */
-  ShaclValidationRdf4j(Supplier<Sail> sailFactory) {
+  ShaclValidationRdf4j(Supplier<MemoryStore> sailFactory) {
     this.sailFactory = Objects.requireNonNull(sailFactory, "sailFactory must not be null");
   }
 
@@ -306,8 +306,8 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
       if (isStackOverflow(e)) {
         throw outOfStack(e);
       }
-      // Whatever fails after a refusal is its consequence: a swallowed SERVICE SILENT leaves
-      // variables unbound, which RDF4J trips over later on.
+      // An expression such as COALESCE can swallow a refusal and leave a variable unbound, which
+      // RDF4J trips over later on; that failure is a consequence of the call as well.
       if (e instanceof RuntimeException || e instanceof AssertionError) {
         rejectServiceCalls(services, e);
       }
@@ -335,19 +335,20 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
   }
 
   private static ShaclValidationException outOfStack(Throwable overflow) {
-    return new ShaclValidationException("SHACL validation ran out of stack: a list in the shapes graph is too long, or "
-        + "its shapes or path expressions are nested too deep, for the stack size of this thread", overflow);
+    return new ShaclValidationException(
+        "SHACL validation ran out of stack: a list in the shapes graph is too long, or "
+            + "its shapes, path expressions or SPARQL queries are nested too deep, for the stack size of this thread",
+        overflow);
   }
 
   /**
-   * Fails a run that made a {@code SERVICE} call, whether the run ended in {@code failure} or
-   * swallowed the refusal, as a {@code SERVICE SILENT} does, and left a report that must not be
-   * handed out.
+   * Fails a run that made a {@code SERVICE} call, whether the refusal ended it in {@code failure} or
+   * was swallowed and left a report that must not be handed out.
    */
   private static void rejectServiceCalls(RefusingServiceResolver services, Throwable failure) {
     services.refusedEndpoint().ifPresent(endpoint -> {
-      throw new ShaclValidationException("a SPARQL query in the shapes graph calls SERVICE <" + endpoint
-          + ">, which is not available during SHACL validation", failure);
+      throw new ShaclValidationException("a SPARQL query in the shapes graph calls SERVICE " + endpoint
+          + ", which is not available during SHACL validation", failure);
     });
   }
 
@@ -547,9 +548,9 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
   }
 
   private Sail toSail(Model model, RefusingServiceResolver services, List<Sail> sails) {
-    Sail sail = sailFactory.get();
+    MemoryStore sail = sailFactory.get();
     sails.add(sail);
-    ((FederatedServiceResolverClient) sail).setFederatedServiceResolver(services);
+    sail.setEvaluationStrategyFactory(new ServiceRefusingStrategyFactory(services));
     sail.init();
     try (SailConnection connection = sail.getConnection()) {
       connection.begin();

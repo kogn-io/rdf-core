@@ -11,9 +11,8 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import org.eclipse.rdf4j.sail.SailConnection;
+import org.eclipse.rdf4j.sail.NotifyingSailConnection;
 import org.eclipse.rdf4j.sail.SailException;
-import org.eclipse.rdf4j.sail.helpers.SailWrapper;
 import org.eclipse.rdf4j.sail.memory.MemoryStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -88,6 +87,20 @@ class ShaclValidationRdf4jStackOverflowTest {
   }
 
   @Test
+  void deeplyNestedSparqlExpressionSurfacesAsTheNeutralValidationException() {
+    final Graph shapes = personShape();
+    final BlankNode constraint = rdf.createBlankNode();
+    shapes.add(ex("PersonShape"), sh("sparql"), constraint);
+    shapes.add(constraint, sh("select"), rdf.createLiteral("SELECT $this WHERE { $this a ?type FILTER("
+        + "(1+".repeat(NESTING_DEPTH) + "1" + ")".repeat(NESTING_DEPTH) + " > 0) }"));
+
+    assertThatThrownBy(() -> validateOnSmallStack(shapes)).isInstanceOf(ShaclValidationException.class)
+        .hasMessageContaining("SPARQL")
+        .hasRootCauseInstanceOf(StackOverflowError.class);
+    assertOrdinaryShapesStillApply();
+  }
+
+  @Test
   void cycleBelowADeeplyNestedPathIsStillDiagnosed() {
     final Graph shapes = personShape();
     final BlankNode cyclic = rdf.createBlankNode();
@@ -110,9 +123,9 @@ class ShaclValidationRdf4jStackOverflowTest {
   @Test
   void sailsOfARunThatOverflowedTheStackAreNotShutDown() {
     final AtomicBoolean shutDown = new AtomicBoolean();
-    final ShaclValidationRdf4j failing = new ShaclValidationRdf4j(() -> new SailWrapper(new MemoryStore()) {
+    final ShaclValidationRdf4j failing = new ShaclValidationRdf4j(() -> new MemoryStore() {
       @Override
-      public SailConnection getConnection() {
+      public NotifyingSailConnection getConnection() {
         throw new SailException(new StackOverflowError());
       }
 
@@ -166,9 +179,9 @@ class ShaclValidationRdf4jStackOverflowTest {
   }
 
   private void validateWithBackendFailingWith(final Error failure) {
-    final ShaclValidationRdf4j failing = new ShaclValidationRdf4j(() -> new SailWrapper(new MemoryStore()) {
+    final ShaclValidationRdf4j failing = new ShaclValidationRdf4j(() -> new MemoryStore() {
       @Override
-      public SailConnection getConnection() {
+      public NotifyingSailConnection getConnection() {
         throw failure;
       }
     });

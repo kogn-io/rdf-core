@@ -66,6 +66,26 @@ class ShaclValidationRdf4jServiceTest {
     }
   }
 
+  /** Endpoints that are no IRI, which RDF4J turns down before it asks for the service. */
+  enum UnusableEndpoint {
+    LITERAL_FROM_THE_DATA("$this <https://example.org/endpointLiteral> ?e"), LITERAL(
+        "BIND(\"http://127.0.0.1:1/sparql\" AS ?e)"), BLANK_NODE(
+            "BIND(BNODE() AS ?e)"), INVALID_IRI("BIND(IRI(\"no scheme\") AS ?e)"), UNBOUND_VARIABLE("");
+
+    private final String binding;
+
+    UnusableEndpoint(final String binding) {
+      this.binding = binding;
+    }
+  }
+
+  static Stream<Arguments> unusableEndpointInEveryCarrier() {
+    return Stream.of(UnusableEndpoint.values())
+        .flatMap(endpoint -> Stream.of(QueryCarrier.values())
+            .flatMap(carrier -> Stream.of("SERVICE", "SERVICE SILENT")
+                .map(keyword -> Arguments.of(endpoint, carrier, keyword))));
+  }
+
   /** The place in a shapes graph that carries the query. */
   enum QueryCarrier {
     NODE_SHAPE_CONSTRAINT, PROPERTY_SHAPE_CONSTRAINT, SPARQL_TARGET
@@ -106,6 +126,36 @@ class ShaclValidationRdf4jServiceTest {
   }
 
   @ParameterizedTest
+  @MethodSource("unusableEndpointInEveryCarrier")
+  void serviceCallWithAnEndpointThatIsNoIRIIsRefusedToo(final UnusableEndpoint endpoint, final QueryCarrier carrier,
+      final String keyword) {
+    final String query = "SELECT $this WHERE { $this a ?type . " + endpoint.binding + " " + keyword
+        + " ?e { $this ?p ?o } }";
+
+    assertRefusedNamingService(shapesWith(carrier, query), ValidationOptions.defaults());
+  }
+
+  @Test
+  void anEndpointThatIsNoIRIDoesNotTurnIntoAConformingReport() {
+    final String call = "$this <https://example.org/endpointLiteral> ?e";
+    final String query = "SELECT $this WHERE { " + call + " MINUS { " + call
+        + " . SERVICE SILENT ?e { $this ?p ?o } } }";
+
+    assertRefusedNamingService(shapesWith(QueryCarrier.NODE_SHAPE_CONSTRAINT, query), ValidationOptions.defaults());
+  }
+
+  /** {@code GRAPH} and property paths go through the same evaluation as {@code SERVICE}. */
+  @Test
+  void queriesWithoutAServiceCallAreStillEvaluated() {
+    final Graph shapes = shapesWith(QueryCarrier.NODE_SHAPE_CONSTRAINT,
+        "SELECT $this WHERE { $this a/^a $this . FILTER NOT EXISTS { GRAPH ?g { $this ?p ?o } } }");
+
+    final ShaclReport report = validation.validate(data(), shapes, ValidationOptions.defaults());
+
+    assertThat(report.results()).hasSize(1);
+  }
+
+  @ParameterizedTest
   @EnumSource(QueryCarrier.class)
   void serviceCallIsRefusedUnderSubClassReasoningToo(final QueryCarrier carrier) throws IOException {
     final String query = ServicePlacement.JOINED.query("SERVICE SILENT <" + server.endpoint() + ">");
@@ -133,10 +183,16 @@ class ShaclValidationRdf4jServiceTest {
     assertThat(server.stopAndCount()).isZero();
   }
 
+  private void assertRefusedNamingService(final Graph shapes, final ValidationOptions options) {
+    assertThatThrownBy(() -> validation.validate(data(), shapes, options)).isInstanceOf(ShaclValidationException.class)
+        .hasMessageContaining("calls SERVICE");
+  }
+
   private Graph data() {
     final Graph data = rdf.createGraph();
     data.add(ex("bob"), a(), ex("Person"));
     data.add(ex("bob"), ex("endpoint"), rdf.createIRI(server.endpoint()));
+    data.add(ex("bob"), ex("endpointLiteral"), rdf.createLiteral(server.endpoint()));
     return data;
   }
 
