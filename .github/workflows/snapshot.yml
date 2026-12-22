@@ -26,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       lax-checksums:
-        description: 'Deploy although the checksum of the remote snapshot metadata does not match (repairs it)'
+        description: 'Repair broken snapshot metadata: only warn on a checksum mismatch, for every download of this run'
         type: boolean
         default: false
 
@@ -34,6 +34,8 @@ on:
 # maven-metadata.xml and its checksum in the snapshot repository from different
 # runs, and every later deploy then fails on the mismatch. A waiting run is
 # replaced by a newer one; a running deploy is never cancelled.
+# That holds for a waiting manual repair too: start it when nothing else is
+# about to be pushed, and check its result.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
