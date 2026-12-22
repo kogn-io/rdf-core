@@ -17,10 +17,10 @@ import io.kogn.rdf.terms.SimpleRdf;
 import io.kogn.rdf.terms.Triple;
 
 /**
- * An {@link RDF} factory that keeps a language tag as written, creating {@link AsWrittenLiteral}s, and delegates
- * everything else to {@link SimpleRdf}. Handed to the generator, it leaves the lower-casing of ni-rdf/1 &sect;4.1 to
- * rdf-cid alone: with {@link SimpleRdf}, which lower-cases on creation, a test of that step stays green even if
- * rdf-cid drops it.
+ * An {@link RDF} factory that keeps a language tag as written, creating {@link AsWrittenLiteral}s and, to hold them,
+ * {@link AsWrittenTriple}s, and delegates everything else to {@link SimpleRdf}. Handed to the generator, it leaves the
+ * lower-casing of ni-rdf/1 &sect;4.1 to rdf-cid alone: with {@link SimpleRdf}, which lower-cases on creation, a test of
+ * that step stays green even if rdf-cid drops it.
  */
 public final class AsWrittenRDF implements RDF {
 
@@ -58,7 +58,7 @@ public final class AsWrittenRDF implements RDF {
 
   @Override
   public Triple createTriple(BlankNodeOrIRI subject, IRI predicate, RDFTerm object) {
-    return delegate.createTriple(subject, predicate, object);
+    return new AsWrittenTriple(subject, predicate, object);
   }
 
   @Override

@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -58,6 +59,13 @@ class ShaclResultTest {
   @Test
   void nullMessagesAreRejected() {
     assertThatThrownBy(() -> new ShaclResult(ALICE, null, Severity.VIOLATION, VIOLATION_IRI, null))
+        .isExactlyInstanceOf(NullPointerException.class);
+  }
+
+  @Test
+  void nullMessageAmongTheMessagesIsRejected() {
+    assertThatThrownBy(
+        () -> new ShaclResult(ALICE, null, Severity.VIOLATION, VIOLATION_IRI, Arrays.asList(GERMAN, null)))
         .isExactlyInstanceOf(NullPointerException.class);
   }
 

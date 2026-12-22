@@ -6,6 +6,8 @@ package io.kogn.rdf.rdf4j;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.List;
+
 import org.eclipse.rdf4j.model.Model;
 import org.eclipse.rdf4j.model.ValueFactory;
 import org.eclipse.rdf4j.model.impl.LinkedHashModel;
@@ -14,7 +16,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import io.kogn.rdf.terms.IRI;
+import io.kogn.rdf.terms.ReadableGraph;
 import io.kogn.rdf.terms.Triple;
+import io.kogn.rdf.terms.vocab.VocabXsd;
 
 /**
  * Unit tests for {@link RDF4JGraph}: a null subject fails with a named {@link NullPointerException}
@@ -83,5 +87,33 @@ class RDF4JGraphTest {
     graph.remove(triple());
 
     assertThat(graph.isEmpty()).isTrue();
+  }
+
+  @Test
+  @DisplayName("add rejects an ill-typed literal the factory accepts, a lookup or removal does not")
+  void illTypedLiteral_isRejectedByAddOnly() {
+    final RDF4JFactory rdf = new RDF4JFactory();
+    final Triple illTyped = rdf.createTriple(SUBJECT, PREDICATE, rdf.createLiteral("abc", VocabXsd.INTEGER));
+    final RDF4JGraph graph = new RDF4JGraph();
+    graph.add(triple());
+
+    assertThatThrownBy(() -> graph.add(illTyped)).isInstanceOf(IllegalArgumentException.class);
+    assertThat(graph.contains(illTyped)).isFalse();
+    assertThat(graph.stream(null, null, illTyped.getObject())).isEmpty();
+    graph.remove(illTyped);
+    assertThat(graph.size()).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("the graph of a list finds its own triples, whatever the items are")
+  void listGraph_containsItsOwnTriples() {
+    final RDF4JFactory rdf = new RDF4JFactory();
+    final ReadableGraph list = rdf
+        .createRDFList(List.of(rdf.createLiteral("abc", VocabXsd.INTEGER), rdf.createIRI("http://a b"),
+            rdf.createLiteral("x", "e n")))
+        .graph();
+
+    assertThat(list.stream()).hasSize(6).allMatch(list::contains);
+    assertThat(list.toString()).contains("abc");
   }
 }
