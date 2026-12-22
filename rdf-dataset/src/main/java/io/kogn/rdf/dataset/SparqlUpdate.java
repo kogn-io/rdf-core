@@ -49,11 +49,13 @@ import io.kogn.rdf.terms.RDFTerm;
  * backend. A graph-less delete aimed at one named graph therefore silently removes the same
  * triple from all the others.</p>
  *
- * <p><strong>Content outside the RDF 1.1 data model is not checked.</strong> Keeping the store
- * within the data model (see {@link io.kogn.rdf.terms}) is the caller's responsibility: an
- * update that stores an RDF 1.2 triple term or directional language string is not rejected.
- * Reading such content back through {@link GraphStore#snapshot(io.kogn.rdf.terms.IRI)},
- * {@link DatasetTx#match} or {@link SparqlQuery} fails with an {@link IllegalStateException};
+ * <p><strong>Content outside the RDF 1.1 data model.</strong> Whether an update can store an
+ * RDF 1.2 triple term or directional language string (see {@link io.kogn.rdf.terms}) depends on
+ * the store. One that this library's hosting adapter builds ({@code rdf-dataset-hosting-rdf4j})
+ * refuses it: the update fails with a {@link SparqlEvaluationException}, even where it is marked
+ * {@code SILENT}. A store the caller supplies is not checked, and keeping it within the data model
+ * is the caller's responsibility. Reading such content back through
+ * {@link GraphStore#snapshot(io.kogn.rdf.terms.IRI)}, {@link DatasetTx#match} or {@link SparqlQuery} fails with an {@link IllegalStateException};
  * {@link DatasetExport} writes it out as it is. An update can also remove it again, by naming it
  * ({@code DELETE DATA}) or by a pattern that matches it ({@code DELETE WHERE}).</p>
  */

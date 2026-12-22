@@ -384,6 +384,18 @@ Settled semantics worth knowing before consuming it:
   a closed handle is checked when the export call starts, so closing a handle
   does not abort a dump already streaming — it only drops the lease that was
   keeping the store from being evicted underneath it.
+- **A hosted store takes in no RDF 1.2 terms.** The RDF4J adapter wraps the store
+  it builds in a sail (`RDF11Sail`) that refuses to add a statement whose object is
+  a triple term or a directional language string. It is the one place every write
+  passes — `INSERT DATA`, `INSERT … WHERE`, `LOAD`, `ADD`/`COPY`/`MOVE` — and the
+  one that exists only where this library builds the store: the content adapters
+  over a caller-supplied `Repository` check nothing on write. The caller sees a
+  `SparqlEvaluationException`, like for any other well-formed update the store
+  cannot carry out: whether an update is refused can depend on a loaded document or
+  on what the store holds, not only on the call. `SILENT` does not hide it, since a
+  swallowed refusal would commit a half-done `COPY SILENT`. Only adding is checked, so
+  a persistent dataset that already holds such content opens, exports it and lets
+  it be removed.
 - **In-flight protection is per-dataset lease counting under a per-key lock**,
   closing the time-of-check-to-time-of-use race between acquisition and
   eviction/deletion. Enforcement reaches the accessors too: each of
@@ -748,8 +760,9 @@ and [CONTRIBUTING](CONTRIBUTING.md) for the day-to-day commands.
 
 - No default graph / full RDF 1.1 dataset semantics (see above).
 - No RDF 1.2 extensions: the data model is RDF 1.1. Triple terms and
-  directional language strings have no representation; keeping them out of a
-  store is the caller's job, the read paths and `GraphImport` reject both, and
+  directional language strings have no representation; a hosted store refuses
+  both on write, keeping them out of a caller-supplied `Repository` is the
+  caller's job, the read paths and `GraphImport` reject both, and
   `DatasetExport` writes whatever the store holds.
 - No SPARQL `DESCRIBE`.
 - No object mapping, and no general reasoning or inference layer — this is a

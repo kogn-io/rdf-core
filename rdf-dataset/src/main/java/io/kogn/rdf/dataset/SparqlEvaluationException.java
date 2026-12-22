@@ -9,7 +9,8 @@ package io.kogn.rdf.dataset;
  * <p>Thrown by the query and update ports — {@link SparqlQuery}, {@link SparqlUpdate} and
  * {@link DatasetTx} — when the SPARQL string parsed, but the backend could not carry it out: a
  * federated {@code SERVICE} clause whose endpoint is unreachable, a {@code LOAD} whose source
- * cannot be fetched, a {@code CREATE GRAPH} for a graph that already exists, or a storage
+ * cannot be fetched, a {@code CREATE GRAPH} for a graph that already exists, an update that
+ * would store an RDF 1.2 term in a store that refuses it (see {@link SparqlUpdate}), or a storage
  * failure while the result was being read. A store that cannot even be opened for the call is a
  * {@link DatasetStorageException} instead, and a query of another form than the operation runs an
  * {@link IllegalArgumentException}.</p>
@@ -23,7 +24,8 @@ package io.kogn.rdf.dataset;
  *
  * <p>Whether a retry can succeed depends on what failed, which the type alone does not say:
  * an unreachable endpoint may come back, a {@code CREATE GRAPH} for an existing graph will
- * fail again. Inspect the message, or the cause, before retrying. An update that fails this
+ * fail again, and so will an update whose content the store refuses. Inspect the
+ * message, or the cause, before retrying. An update that fails this
  * way outside a transaction may have applied part of its operations if the backend does not
  * execute updates atomically (see {@link SparqlUpdate#update(String)}); inside
  * {@link DatasetTransactor#inTransaction} the exception rolls the whole unit of work back like

@@ -14,5 +14,22 @@
  * composed over the {@code Repository} this module constructs. Hosting is thus the only
  * part of the RDF4J backend that assembles a concrete store; the content adapters merely
  * wrap a caller-supplied one (see ADR-0009).</p>
+ *
+ * <h2>Hosted datasets stay within RDF 1.1</h2>
+ *
+ * <p>A store built here refuses to take in an RDF 1.2 triple term or directional language string,
+ * which the data model cannot represent (see {@link io.kogn.rdf.terms}). An update that would store
+ * one fails with a {@link io.kogn.rdf.dataset.SparqlEvaluationException}: an insert, a {@code LOAD}
+ * of a document that holds one, an {@code ADD}, {@code COPY} or {@code MOVE} of a graph that does.
+ * {@code SILENT} does not hide the failure. Outside a transaction such an update changes nothing;
+ * inside {@link io.kogn.rdf.dataset.DatasetTransactor#inTransaction} the exception rolls the unit
+ * of work back, and a caller that catches it there and lets the transaction commit keeps what the
+ * update wrote before the refusal, as with any other failed update.</p>
+ *
+ * <p>Only adding is refused. A persistent dataset that already holds such content opens; the
+ * content can be exported and removed ({@code DELETE}, {@code CLEAR},
+ * {@link io.kogn.rdf.dataset.GraphStore#clear}), while reading it into the data model fails with an
+ * {@link IllegalStateException}. A {@code Repository} the caller builds and hands to the wrappers of
+ * {@code rdf-dataset-rdf4j} is not checked.</p>
  */
 package io.kogn.rdf.rdf4j.dataset.hosting;
