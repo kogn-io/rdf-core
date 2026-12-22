@@ -27,9 +27,10 @@ import io.kogn.rdf.terms.Triple;
  * context.</p>
  *
  * <p>{@code add} applies the checks of the stores of this backend and rejects, with an
- * {@link IllegalArgumentException}, an IRI RDF4J cannot parse, an ill-typed literal and an
- * invalid language tag. Looking up or removing a triple with such a term is no error; a term the
- * {@link RDF4JFactory} would not create, such as an IRI that is not absolute, is rejected there too.</p>
+ * {@link IllegalArgumentException}, an IRI RDF4J cannot parse, an ill-typed literal, an
+ * invalid language tag and an invalid blank node identifier such as {@code "a b"}. Looking up or
+ * removing a triple with such a term is no error; a term the {@link RDF4JFactory} would not create,
+ * such as an IRI that is not absolute, is rejected there too.</p>
  */
 public final class RDF4JGraph implements Graph {
 
