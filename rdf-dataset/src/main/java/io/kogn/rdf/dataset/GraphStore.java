@@ -35,8 +35,9 @@ import io.kogn.rdf.terms.ReadableGraph;
  * rejects an IRI it cannot parse (a space, one of {@code <>"{}|^`}, a second {@code #}), a
  * literal whose lexical form is not valid for its datatype (an ill-typed literal, legal in
  * RDF 1.1, such as {@code "abc"^^xsd:integer}), an invalid language tag and a blank node
- * identifier N-Triples has no label for (such as {@code "a b"}). It also rejects a literal of a
- * foreign implementation that carries the RDF 1.2 datatype
+ * identifier it does not take (such as {@code "a b"}, but also {@code "a.b"} and {@code "a:b"},
+ * which N-Triples allows as labels). It also rejects a literal of a foreign implementation
+ * that carries the RDF 1.2 datatype
  * {@code rdf:dirLangString}, which the data model has no term for. Such a term is a
  * defect of the call, not a failure of the store: it is reported as an
  * {@link IllegalArgumentException}, and a writing operation reports it before it writes the
