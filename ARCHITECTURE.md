@@ -68,7 +68,7 @@ over the data model rather than a call into a store (ADR-0014).
 | `rdf-terms` | `io.kogn.rdf:rdf-terms` | The RDF data model: term interfaces (`IRI`, `BlankNode`, `Literal`, `RDFTerm`), the graph family (`Triple`, `ReadableGraph`, `Graph`, `RDFList`), the `RDF` factory and standard-vocabulary constants. Deliberately dependency-free. |
 | `rdf-dataset` | `io.kogn.rdf:rdf-dataset` | Technology-neutral dataset content ports: `GraphStore`, `SparqlQuery`, `SparqlUpdate`, `DatasetExport` (with `RdfFormat`), `GraphImport`, `DatasetTransactor`/`DatasetTx` (and `BindingSet`). Interfaces only — no backend, and no presumption that the library hosts the store. |
 | `rdf-dataset-rdf4j` | `io.kogn.rdf:rdf-dataset-rdf4j` | RDF4J implementation of the content ports — store-agnostic wrappers over a caller-supplied `Repository` (the Turtle import needs none). No RDF4J type appears in a public signature, except the caller-supplied `Repository` the dataset wrappers take by design and the `internal` package ([ADR-0026](docs/adr/0026-rdf4j-adapter-public-surface.md)). |
-| `rdf-dataset-hosting` | `io.kogn.rdf:rdf-dataset-hosting` | Multi-tenant dataset hosting port: `DatasetLifecycle` with `DatasetHandle`, `DatasetId`, `DatasetStoreConfig` and `DatasetStoreLockedException` (a dataset whose store another owner holds locked); `DatasetMaintenance` for the deletion leftover of a failed delete. Depends on `rdf-dataset` for the content-port types a handle exposes. Interfaces only — no backend. |
+| `rdf-dataset-hosting` | `io.kogn.rdf:rdf-dataset-hosting` | Multi-tenant dataset hosting port: `DatasetLifecycle` with `DatasetHandle`, `DatasetId`, `DatasetStoreConfig` and `DatasetStoreLockedException` (a dataset whose store another owner holds locked); `DatasetMaintenance` for the deletion leftover of a failed delete or an interrupted creation. Depends on `rdf-dataset` for the content-port types a handle exposes. Interfaces only — no backend. |
 | `rdf-dataset-hosting-rdf4j` | `io.kogn.rdf:rdf-dataset-hosting-rdf4j` | RDF4J implementation of the hosting port. Builds and owns `MemoryStore`/`NativeStore` repositories and composes the `rdf-dataset-rdf4j` wrappers behind leased handles. |
 | `rdf-shacl` | `io.kogn.rdf:rdf-shacl` | Technology-neutral SHACL validation port: `ShaclValidation.validate(data, shapes, options)` over `ReadableGraph`, returning `ShaclReport`/`ShaclResult`/`ShaclMessage`/`Severity` plus `ValidationOptions`. Interfaces and value objects only — no backend, and no dependency on the dataset ports. |
 | `rdf-shacl-rdf4j` | `io.kogn.rdf:rdf-shacl-rdf4j` | RDF4J implementation of the SHACL port, wrapping `ShaclValidator`. Store-independent: it does not depend on `rdf-dataset` or its adapter. |
@@ -360,7 +360,7 @@ Settled semantics worth knowing before consuming it:
   store — the second one's `acquire` of the same dataset fails with
   `DatasetStoreLockedException`, the hosting port's subtype of
   `rdf-dataset`'s `DatasetStorageException`, with the engine's lock signal as
-  cause, so a consumer can tell the user "another process holds this dataset"
+  cause where the engine raised one, so a consumer can tell the user "another process holds this dataset"
   without importing an engine type. That call takes no lease, runs no on-create
   hook and removes nothing. Construct one lifecycle per storage location and
   share it across every logical repository that reads or writes
@@ -371,7 +371,7 @@ Settled semantics worth knowing before consuming it:
   (a `MemoryStore` for `IN_MEMORY`, a `NativeStore` for `PERSISTENT`); it is
   never handed out. The content ports behind each handle are the `rdf-dataset-rdf4j`
   wrappers, composed over that `Repository`.
-  The class is `final`: the on-disk layout, the deletion-leftover marker and the
+  The class is `final`: the on-disk layout, the creation and deletion markers and the
   delete walk live in the package-private `DatasetStorage`, which a test replaces
   through a package-private constructor instead of subclassing the lifecycle
   ([ADR-0028](docs/adr/0028-hosting-port-names.md)).
@@ -429,6 +429,18 @@ Settled semantics worth knowing before consuming it:
   cheaply against `PERSISTENT` and silently wipes `IN_MEMORY`. Documented rather
   than prevented — refusing or no-op'ing the call would break the callers relying
   on today's behaviour, and there is no third *behaviour* to offer.
+- **A creation that is interrupted does not leave an acquirable dataset.** If the
+  process is killed while the on-create hook is seeding, nothing rolls the
+  creation back. The dataset's directory therefore carries a `.creating` file
+  from before the store writes anything until the hook has returned; a directory
+  still carrying it after a restart is treated exactly like the deletion leftover
+  of a failed delete below. Since the creation may just as well be running in
+  another process, the creator holds an operating-system lock on that file, which
+  vanishes with the process: while it is held, neither listing names the
+  identifier, and `acquire`, `delete` and `clearDeletionLeftover` refuse it with
+  `DatasetStoreLockedException`. A dataset without the file is intact, whatever
+  version wrote it. The marker covers the death of the process; after a power
+  failure a dataset's content is as durable as the `NativeStore` makes it.
 - **A `delete` that fails does not leave an acquirable dataset.** Removing a
   persistent dataset's storage is a directory walk, so it can fail in the middle
   and leave a deletion leftover behind — a directory that is no longer empty and would
@@ -438,21 +450,23 @@ Settled semantics worth knowing before consuming it:
   as carrying a deletion leftover — every failed delete marks it this way,
   regardless of how far the on-disk teardown got, even one that failed on its
   very first file. The mark is a `.deleting` file written inside the dataset's
-  own directory before the teardown starts, so it survives a process restart and
-  a second `DatasetLifecycleRdf4j` instance over the same storage root, not just
-  the instance that attempted the delete; an in-process set is the fallback for
-  when writing that file itself fails. The next `acquire` first retries the
-  cleanup: it succeeds and the dataset is created and seeded afresh, or it fails
+  own directory before the teardown starts and removed as the last thing in it, so
+  it survives a process restart and a second `DatasetLifecycleRdf4j` instance over
+  the same storage root, not just the instance that attempted the delete; an
+  in-process set is the fallback for when writing that file itself fails, and an
+  empty directory, all that is left if only its own removal fails, counts as a
+  leftover without a mark. The next `acquire` first retries the cleanup (an empty
+  directory needs none): it succeeds and the dataset is created and seeded afresh, or it fails
   again and `acquire` refuses the identifier with an `IllegalStateException` for
   as long as the leftover is there. `list` leaves the identifier out meanwhile,
   even though its directory still exists — the listing reports what an
   implementation can rule out, not a promise that every remaining identifier is
   one `acquire` would open at that moment.
-- **The deletion leftover of a failed delete is maintained through a port of its own**,
+- **A deletion leftover is maintained through a port of its own**,
   `DatasetMaintenance`, which `DatasetLifecycleRdf4j` implements alongside
   `DatasetLifecycle` ([ADR-0018](docs/adr/0018-dataset-maintenance-port.md)).
   `listDeletionLeftovers` names exactly the identifiers `list` leaves out for
-  their leftover — read from the on-disk markers, so it finds them after a
+  their leftover — read from the storage, so it finds them after a
   restart too — and fails as a whole rather than return a partial set if the
   storage root cannot be read. `clearDeletionLeftover` retries the cleanup
   *without* creating anything in place of the leftover, which is what a
@@ -464,15 +478,16 @@ Settled semantics worth knowing before consuming it:
   more methods on `DatasetLifecycle` because clearing up a deletion leftover is
   maintenance, not working with a dataset, and a consumer that never runs
   maintenance never sees it.
-- **Storage that cannot be determined fails, it is not guessed.** Every operation that
-  looks at the storage — `list`, `listDeletionLeftovers`, `acquire`, `delete`,
+- **Storage that cannot be determined fails, it is not guessed.** Every operation
+  that looks at the storage — `list`, `listDeletionLeftovers`, `acquire`, `delete`,
   `clearDeletionLeftover` — throws `UncheckedIOException` when it cannot tell
-  whether the storage root, a dataset's directory or its deletion mark exists,
+  whether the storage root, a dataset's directory or one of its markers exists,
   rather than take what it cannot examine for absent: a `delete` that returns has
-  left nothing behind, and a listing that returns is complete. `list()` skips directories under the storage root
-  that are not datasets (strict UTF-8 decoding, `DatasetId` validation and a
+  left nothing behind, and a listing that returns is complete. `list()` skips
+  directories under the storage root that are not datasets (strict UTF-8 decoding, `DatasetId` validation and a
   round trip back to the directory name); a foreign directory whose name
-  happens to be a valid encoded id is still listed, a documented limit.
+  happens to be a valid encoded id is still listed (as a leftover if it is empty),
+  a documented limit.
   `shutDownAll()` waits for a first creation that is still running, and the
   instance stays usable afterwards.
 - **The opaque `DatasetId` is Base64url-encoded into a single directory
