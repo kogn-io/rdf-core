@@ -680,7 +680,10 @@ A versioned dataset keeps the caller's content graph (the draft view) beside
 four fixed graphs of the library — published view, content store, history and
 config — named by `VersioningGraphs` and described by the vocabulary
 `VocabVersioning`
-([ADR-0023](docs/adr/0023-versioned-dataset-fixed-named-graphs.md)). A query
+([ADR-0023](docs/adr/0023-versioned-dataset-fixed-named-graphs.md)). The
+namespace of these graphs, `VersioningGraphs.PREFIX`, is reserved for the
+library, for graphs of later versions too: callers create no graphs of their own
+there, and a content graph under it is rejected. A query
 without `FROM` / `GRAPH` runs over the union of all named graphs of the dataset
 and so sees duplicates and CID subjects; consumers name their graphs. The design discussion behind ADR-0021–0023
 is kept as historical background in
