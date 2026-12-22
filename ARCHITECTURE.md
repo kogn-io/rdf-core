@@ -499,6 +499,10 @@ Settled semantics worth knowing before consuming it:
   default; the adapter lifts that cap and the total one, so `results()` is
   complete. The price is memory: a run over badly broken data holds every result
   at once.
+- **Validation opens no network connection.** A shapes graph may come from an
+  untrusted source, so a SPARQL query in it that calls `SERVICE` ends the run with
+  `ShaclValidationException`. `SERVICE SILENT` does too: RDF4J would swallow the
+  refusal and report on an answer nobody gave.
 - **A run that yields no report at all fails with the port's neutral
   `ShaclValidationException`** — an unparsable shapes graph, a construct the
   backend does not support, a term it rejects. A malformed RDF list or a cyclic

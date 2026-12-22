@@ -24,6 +24,7 @@ import org.eclipse.rdf4j.model.vocabulary.DASH;
 import org.eclipse.rdf4j.model.vocabulary.RDF;
 import org.eclipse.rdf4j.model.vocabulary.RSX;
 import org.eclipse.rdf4j.model.vocabulary.SHACL;
+import org.eclipse.rdf4j.query.algebra.evaluation.federation.FederatedServiceResolverClient;
 import org.eclipse.rdf4j.sail.Sail;
 import org.eclipse.rdf4j.sail.SailConnection;
 import org.eclipse.rdf4j.sail.memory.MemoryStore;
@@ -178,6 +179,15 @@ import io.kogn.rdf.terms.SimpleRdf;
  *       {@code rdf4j-ext:} vocabulary, both switched off as described above.</li>
  * </ul>
  *
+ * <h2>{@code SERVICE} is refused</h2>
+ *
+ * <p>Validation opens no network connection. A SPARQL query in the shapes graph — of a
+ * {@code sh:sparql} constraint or a {@code sh:SPARQLTarget} — that calls {@code SERVICE} ends the
+ * run with a {@link ShaclValidationException} naming the endpoint. That includes
+ * {@code SERVICE SILENT}: SPARQL would carry on as if the call had matched, and the report would
+ * rest on an answer nobody gave. A call is refused when the evaluation reaches it; a query with
+ * no node to check makes none.</p>
+ *
  * <h2>Shapes-graph links are ignored</h2>
  *
  * <p>The shapes to validate against are exactly the {@code shapes} argument. A
@@ -252,13 +262,15 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
    */
   private ShaclReport runValidation(ReadableGraph data, ReadableGraph shapes, ValidationOptions options,
       List<Sail> sails) {
+    RefusingServiceResolver services = new RefusingServiceResolver();
+    ShaclReport report;
     try {
-      Sail dataSail = toSail(toModel(data, "data"), sails);
+      Sail dataSail = toSail(toModel(data, "data"), services, sails);
       Model shapesModel = toModel(shapes, "shapes");
       requireWellFormedLists(shapesModel);
       rejectIgnoredConstructs(shapesModel);
-      Sail shapesSail = toSail(withoutShapesGraphLinks(shapesModel), sails);
-      ValidationReport report = ShaclValidator.builder()
+      Sail shapesSail = toSail(withoutShapesGraphLinks(shapesModel), services, sails);
+      ValidationReport backendReport = ShaclValidator.builder()
           .setRdfsSubClassReasoning(options.rdfsSubClassReasoning())
           .setEclipseRdf4jShaclExtensions(false)
           .setDashDataShapes(false)
@@ -267,14 +279,34 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
           .withShapes(shapesSail)
           .build()
           .validate(dataSail);
-      return toShaclReport(report);
-    } catch (RDF4JException | ShaclUnsupportedException e) {
+      report = toShaclReport(backendReport);
+    } catch (RuntimeException | AssertionError e) {
+      // Whatever fails after a refusal is its consequence: a swallowed SERVICE SILENT leaves
+      // variables unbound, which RDF4J trips over later on.
+      rejectServiceCalls(services, e);
       // ShaclUnsupportedException extends UnsupportedOperationException, not RDF4JException,
       // so it needs its own alternative. RDF4J has only ever been observed handing it over
       // wrapped in a ShaclShapeParsingException; the alternative is the defence against the
       // unwrapped case rather than a path a test can reach.
-      throw new ShaclValidationException("SHACL validation could not be completed: " + e.getMessage(), e);
+      if (e instanceof RDF4JException || e instanceof ShaclUnsupportedException) {
+        throw new ShaclValidationException("SHACL validation could not be completed: " + e.getMessage(), e);
+      }
+      throw e;
     }
+    rejectServiceCalls(services, null);
+    return report;
+  }
+
+  /**
+   * Fails a run that made a {@code SERVICE} call, whether the run ended in {@code failure} or
+   * swallowed the refusal, as a {@code SERVICE SILENT} does, and left a report that must not be
+   * handed out.
+   */
+  private static void rejectServiceCalls(RefusingServiceResolver services, Throwable failure) {
+    services.refusedEndpoint().ifPresent(endpoint -> {
+      throw new ShaclValidationException("a SPARQL query in the shapes graph calls SERVICE <" + endpoint
+          + ">, which is not available during SHACL validation", failure);
+    });
   }
 
   /**
@@ -453,9 +485,10 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
     return copy;
   }
 
-  private Sail toSail(Model model, List<Sail> sails) {
+  private Sail toSail(Model model, RefusingServiceResolver services, List<Sail> sails) {
     Sail sail = sailFactory.get();
     sails.add(sail);
+    ((FederatedServiceResolverClient) sail).setFederatedServiceResolver(services);
     sail.init();
     try (SailConnection connection = sail.getConnection()) {
       connection.begin();

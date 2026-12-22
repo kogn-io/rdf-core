@@ -34,6 +34,13 @@ import io.kogn.rdf.terms.ReadableGraph;
  * {@code sh:} predicate the backend does not know, and vendor vocabularies such as DASH or a
  * backend's own extensions. Which of them a backend ignores is, again, part of its
  * implementation's documentation.</p>
+ *
+ * <h2>No network access</h2>
+ *
+ * <p>Validation reads the two graphs it is given and nothing else, so a shapes graph from an
+ * untrusted source cannot make the validator contact a server. A SPARQL query in the shapes graph,
+ * such as that of a {@code sh:sparql} constraint, whose evaluation calls {@code SERVICE} fails with
+ * {@link ShaclValidationException}, {@code SERVICE SILENT} included.</p>
  */
 public interface ShaclValidation {
 
