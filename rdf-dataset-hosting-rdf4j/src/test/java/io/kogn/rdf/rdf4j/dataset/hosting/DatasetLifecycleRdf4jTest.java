@@ -1099,6 +1099,57 @@ class DatasetLifecycleRdf4jTest {
         assertThat(children).hasSize(1).allMatch(p -> p.startsWith(root));
       }
     }
+
+    @Test
+    @DisplayName("an id of 191 UTF-8 bytes, the longest a directory name can hold, is a usable persistent dataset")
+    void acquire_longestId_isUsable() {
+      final DatasetLifecycleRdf4j lc = persistent(tmp.resolve("stores"));
+      final DatasetId ascii = new DatasetId("a".repeat(191));
+      final DatasetId nonAscii = new DatasetId("\u00E4".repeat(95) + "a"); // 96 characters, 191 bytes
+
+      lc.acquire(ascii).close();
+      lc.acquire(nonAscii).close();
+      lc.shutDownAll();
+
+      assertThat(lc.list()).containsExactlyInAnyOrder(ascii, nonAscii);
+    }
+
+    @Test
+    @DisplayName("an id of more than 191 UTF-8 bytes is rejected as an argument, not reported as a storage failure")
+    void persistent_overlongId_isRejected() {
+      final DatasetLifecycleRdf4j lc = persistent(tmp.resolve("stores"));
+      final DatasetId ascii = new DatasetId("a".repeat(192));
+      final DatasetId nonAscii = new DatasetId("\u00E4".repeat(96)); // 96 characters, but 192 bytes
+
+      for (final DatasetId id : List.of(ascii, nonAscii)) {
+        assertThatThrownBy(() -> lc.acquire(id)).isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("191");
+        assertThatThrownBy(() -> lc.delete(id)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> lc.clearDeletionLeftover(id)).isInstanceOf(IllegalArgumentException.class);
+      }
+      assertThat(lc.list()).isEmpty();
+      assertThat(lc.listDeletionLeftovers()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("an in-memory dataset has no directory, so its id has no length limit")
+    void inMemory_overlongId_isAccepted() {
+      final DatasetId id = new DatasetId("a".repeat(192));
+
+      inMemory().acquire(id).close();
+
+      assertThat(lifecycle.list()).containsExactly(id);
+    }
+
+    @Test
+    @DisplayName("the directory name of a dataset is the unpadded Base64url of its id")
+    void acquire_directoryName_isTheStoredFormat() {
+      final Path root = tmp.resolve("stores");
+
+      persistent(root).acquire(new DatasetId("f\u00FC\uD83D\uDE00/?")).close();
+
+      assertThat(root.resolve("ZsO88J-YgC8_")).isDirectory();
+    }
   }
 
   // ---------------------------------------------------------------------------

@@ -37,6 +37,9 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>The opaque {@link DatasetId} value is never used as a path. It is Base64url-encoded into a
  * single directory segment, so values such as {@code "../etc"} cannot escape the storage root.
+ * The segment is a file name, and the usual file systems limit one to {@value #MAX_SEGMENT_LENGTH}
+ * bytes; that is what limits an id to {@value #MAX_ID_BYTES} bytes of UTF-8. The marker files lie
+ * inside the directory and take nothing off that.
  * The storage root may hold directories this class did not create ({@code data}, {@code logs}).
  * A directory name counts as ours only if it decodes as canonical Base64url, as strictly valid
  * UTF-8 (malformed input is rejected, not replaced), to a value {@link DatasetId} accepts, and
@@ -66,6 +69,12 @@ class DatasetStorage {
    */
   static final String DELETION_MARKER_FILE_NAME = ".deleting";
 
+  /** Longest file name the usual file systems accept; a Base64url segment is ASCII, one byte per character. */
+  private static final int MAX_SEGMENT_LENGTH = 255;
+
+  /** Longest UTF-8 encoding of an id whose unpadded Base64url (four characters for three bytes) fits a segment. */
+  static final int MAX_ID_BYTES = MAX_SEGMENT_LENGTH * 3 / 4;
+
   private final Path root;
 
   /**
@@ -89,11 +98,15 @@ class DatasetStorage {
    *
    * @param id the dataset id
    * @return the dataset's directory, which need not exist
+   * @throws IllegalArgumentException if the id is longer than {@value #MAX_ID_BYTES} bytes of UTF-8
    */
   File directoryOf(final DatasetId id) {
-    final String segment = Base64.getUrlEncoder()
-        .withoutPadding()
-        .encodeToString(id.value().getBytes(StandardCharsets.UTF_8));
+    final byte[] idBytes = id.value().getBytes(StandardCharsets.UTF_8); // lossless: DatasetId is well-formed
+    if (idBytes.length > MAX_ID_BYTES) {
+      throw new IllegalArgumentException("datasetId of " + idBytes.length + " bytes in UTF-8 is too long for a"
+          + " persistent dataset; at most " + MAX_ID_BYTES + " bytes are supported");
+    }
+    final String segment = Base64.getUrlEncoder().withoutPadding().encodeToString(idBytes);
     final Path dir = root.resolve(segment).normalize();
     if (!dir.startsWith(root)) {
       // unreachable for a Base64url segment; defends the invariant if encoding changes
