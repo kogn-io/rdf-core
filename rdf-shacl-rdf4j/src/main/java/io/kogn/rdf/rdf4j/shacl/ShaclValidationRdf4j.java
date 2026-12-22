@@ -188,6 +188,12 @@ import io.kogn.rdf.terms.SimpleRdf;
  * so it is not refused either. Nor is a call with an empty body ({@code SERVICE <e> {}}): RDF4J's
  * parser drops it, so nothing is left to call or to refuse.</p>
  *
+ * <h2>Directional language strings are rejected</h2>
+ *
+ * <p>The port's terms are RDF 1.1, so a literal with a base direction cannot appear in a report. If a
+ * SPARQL query in the shapes graph computes one ({@code STRLANGDIR}) as a focus node or a message,
+ * the run ends with a {@link ShaclValidationException} rather than a report on a different term.</p>
+ *
  * <h2>Long lists and deep nesting are limited by the stack</h2>
  *
  * <p>RDF4J recurses once or more per entry of an {@code sh:in} list and per level of a path
@@ -609,10 +615,22 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
     if (value instanceof BNode bnode) {
       return TERMS.createBlankNode(bnode.getID());
     }
-    Literal literal = (Literal) value;
+    Literal literal = requireNoDirection((Literal) value);
     return literal.getLanguage()
         .map(tag -> TERMS.createLiteral(literal.getLabel(), tag))
         .orElseGet(() -> TERMS.createLiteral(literal.getLabel(), TERMS.createIRI(literal.getDatatype().stringValue())));
+  }
+
+  /**
+   * Returns {@code literal}, or rejects it if it carries a base direction, which the port's terms
+   * cannot express. No input graph holds one, but a query in the shapes graph can compute one.
+   */
+  private static Literal requireNoDirection(Literal literal) {
+    if (literal.getBaseDirection() != Literal.BaseDirection.NONE) {
+      throw new ShaclValidationException("a SPARQL query in the shapes graph computed " + literal
+          + ", an RDF 1.2 directional language string the port data model does not support", null);
+    }
+    return literal;
   }
 
   /**
@@ -699,7 +717,8 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
    * backend that behaves differently, at no cost.</p>
    */
   private static ShaclMessage toShaclMessage(Value message) {
-    if (message instanceof Literal literal) {
+    if (message instanceof Literal messageLiteral) {
+      Literal literal = requireNoDirection(messageLiteral);
       String language = literal.getLanguage().filter(tag -> !tag.isBlank()).orElse(null);
       return new ShaclMessage(literal.getLabel(), language);
     }
