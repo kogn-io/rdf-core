@@ -61,7 +61,10 @@ public interface ShaclValidation {
    *     must wrap every such failure in this neutral type, keeping the original as
    *     {@linkplain Throwable#getCause() cause}, rather than letting a backend-specific
    *     exception reach the caller. This covers handing the graphs to the backend as much as
-   *     the validation itself: a caller sees one exception type either way.
+   *     the validation itself: a caller sees one exception type either way. It also covers
+   *     running out of stack on a valid shapes graph whose lists are too long or whose shapes or
+   *     paths are nested too deep for the backend: a {@link StackOverflowError} is wrapped too.
+   *     Any other {@link Error}, such as an {@link OutOfMemoryError}, reaches the caller as it is.
    */
   ShaclReport validate(ReadableGraph data, ReadableGraph shapes, ValidationOptions options);
 }

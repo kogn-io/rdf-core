@@ -10,9 +10,10 @@ package io.kogn.rdf.shacl;
  * <p>Thrown by {@link ShaclValidation#validate} when the backend cannot produce a report at
  * all: the shapes graph cannot be parsed as SHACL, a shape uses a construct the backend does
  * not support, an input graph holds a term the backend rejects, a SPARQL query in the shapes
- * graph calls {@code SERVICE}, or evaluation otherwise fails before a {@link ShaclReport} can be
- * built. A non-conforming data graph is not this — that is a normal, successful run reported
- * through {@link ShaclReport#conforms()} being {@code false}.</p>
+ * graph calls {@code SERVICE}, the shapes are too long or nested too deep for the stack, or
+ * evaluation otherwise fails before a {@link ShaclReport} can be built. A non-conforming data
+ * graph is not this — that is a normal, successful run reported through
+ * {@link ShaclReport#conforms()} being {@code false}.</p>
  *
  * <p>This is the neutral, backend-independent form of such a failure. Implementations
  * translate their backend's validation-failure signal into it and keep the original as
