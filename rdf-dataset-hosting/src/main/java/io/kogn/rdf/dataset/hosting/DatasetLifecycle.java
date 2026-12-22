@@ -135,6 +135,10 @@ public interface DatasetLifecycle {
    * dataset still has open leases, so that a delete racing with in-flight use is
    * surfaced rather than silently corrupting an open store.</p>
    *
+   * <p>Returning normally means that nothing of the dataset is left in the storage; that includes an
+   * identifier there was no dataset under. If it cannot be determined whether there is anything to
+   * delete, this call fails like any delete that did not finish.</p>
+   *
    * <p>Deleting a dataset's storage need not be atomic, so this call can fail with
    * the dataset half gone. What is left over, the deletion leftover, is then no longer a dataset an
    * implementation may serve — see {@link #acquire(DatasetId)} for how that state is
@@ -150,8 +154,8 @@ public interface DatasetLifecycle {
    * @throws IllegalArgumentException if this implementation cannot store a dataset under {@code id}
    * @throws IllegalStateException if the dataset has at least one open lease
    * @throws RuntimeException if shutting the store down fails (its storage is then left
-   *     untouched and unmarked), or if removing its storage fails, leaving the dataset
-   *     half gone
+   *     untouched and unmarked), if it cannot be determined whether there is storage to remove,
+   *     or if removing it fails, leaving the dataset half gone
    */
   void delete(DatasetId id);
 
