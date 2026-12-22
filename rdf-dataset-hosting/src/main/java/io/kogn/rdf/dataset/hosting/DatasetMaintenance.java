@@ -33,8 +33,7 @@ public interface DatasetMaintenance {
    *
    * <p>{@link DatasetLifecycle#acquire(DatasetId)} never opens what is under these identifiers — it
    * refuses them, or creates the dataset anew — and {@link DatasetLifecycle#list()} leaves them out;
-   * the two listings never overlap. A dataset that is still being created, by this instance or by
-   * another owner of the same storage, is in neither. What another caller does concurrently is not frozen by this call.</p>
+   * the two listings never overlap. A dataset this instance is still creating is in neither. What another caller does concurrently is not frozen by this call.</p>
    *
    * <p>The result is all-or-nothing: if the storage cannot be read, this call fails rather than
    * return a partial set, which a caller could not tell from a complete one.</p>
@@ -66,10 +65,9 @@ public interface DatasetMaintenance {
    * @return what was done under {@code id}; never {@code null}
    * @throws NullPointerException if {@code id} is {@code null}
    * @throws IllegalArgumentException if this implementation cannot store a dataset under {@code id}
-   * @throws IllegalStateException if {@code id} names an intact dataset, or something the
-   *     implementation cannot tell from one; {@link DatasetLifecycle#delete(DatasetId)} removes either
-   * @throws DatasetStoreLockedException if another owner of the same storage is still creating the
-   *     dataset; its storage is left untouched
+   * @throws IllegalStateException if {@code id} names an intact dataset
+   * @throws DatasetStoreLockedException if the leftover is a dataset not completely created and its
+   *     store is locked by another owner of the same storage; the storage is left untouched
    * @throws RuntimeException if clearing the leftover fails, or if it cannot be determined what is
    *     stored under {@code id}
    */
