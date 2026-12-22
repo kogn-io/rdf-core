@@ -117,13 +117,14 @@ public class SimpleRdf implements RDF {
   }
 
   private static Literal own(final Literal literal) {
-    final IRI datatype = literal.getDatatype() == null ? XSD_STRING_IRI : own(literal.getDatatype());
+    final IRI datatype = literal.getDatatype() == null ? XSD_STRING_IRI : literal.getDatatype();
     final Optional<String> languageTag = literal.getLanguageTag();
     if (languageTag.isEmpty()) {
-      return new SimpleLiteral(literal.getLexicalForm(), datatype, null);
+      return new SimpleLiteral(literal.getLexicalForm(), own(datatype), null);
     }
     if (DIR_LANG_STRING.equals(datatype.getIRIString())) {
-      throw new IllegalArgumentException("rdf:dirLangString is RDF 1.2 and has no representation in this data model");
+      throw new IllegalArgumentException(
+          "a directional language string (rdf:dirLangString) is RDF 1.2 and has no representation in this data model");
     }
     return new SimpleLiteral(literal.getLexicalForm(), LANG_STRING_IRI, languageTag.get());
   }

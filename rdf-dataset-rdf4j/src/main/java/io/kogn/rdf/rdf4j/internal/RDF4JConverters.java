@@ -8,6 +8,7 @@ import java.util.Objects;
 
 import org.eclipse.rdf4j.model.Statement;
 import org.eclipse.rdf4j.model.Value;
+import org.eclipse.rdf4j.model.ValueFactory;
 import org.eclipse.rdf4j.model.impl.SimpleValueFactory;
 import org.eclipse.rdf4j.model.util.Values;
 import org.eclipse.rdf4j.model.vocabulary.RDF;
@@ -83,24 +84,37 @@ public final class RDF4JConverters {
    *     part of the term interface and would be lost
    */
   public static Value toRDF4JValue(RDFTerm term) {
+    return toRDF4JValue(term, Values.getValueFactory());
+  }
+
+  /**
+   * As {@link #toRDF4JValue(RDFTerm)}, with the checks of the given factory instead of RDF4J's
+   * validating one. An empty blank node identifier is rejected whatever the factory accepts.
+   *
+   * @param term the term to convert; must not be {@code null}
+   * @param values the factory that creates the value, and by that decides how strict the conversion is
+   * @return RDF4J Value, an IRI for an IRI and a resource for a blank node or IRI
+   */
+  public static Value toRDF4JValue(RDFTerm term, ValueFactory values) {
     Objects.requireNonNull(term, "term must not be null");
-    if (term instanceof IRI) {
-      return Values.iri(((IRI) term).getIRIString());
+    if (term instanceof IRI iri) {
+      return Values.iri(values, iri.getIRIString());
     }
-    if (term instanceof Literal) {
-      Literal lit = (Literal) term;
+    if (term instanceof Literal lit) {
       rejectDirLangString(lit);
       if (lit.getLanguageTag().isPresent()) {
-        return Values.literal(lit.getLexicalForm(), lit.getLanguageTag().get());
+        return Values.literal(values, lit.getLexicalForm(), lit.getLanguageTag().get());
       }
       if (lit.getDatatype() != null) {
-        org.eclipse.rdf4j.model.IRI datatype = toRDF4JIRI(lit.getDatatype());
-        return Values.literal(lit.getLexicalForm(), datatype);
+        return Values.literal(values, lit.getLexicalForm(), Values.iri(values, lit.getDatatype().getIRIString()));
       }
-      return Values.literal(lit.getLexicalForm());
+      return Values.literal(values, lit.getLexicalForm());
     }
-    if (term instanceof BlankNode) {
-      return Values.bnode(((BlankNode) term).uniqueReference());
+    if (term instanceof BlankNode blankNode) {
+      if ("".equals(blankNode.uniqueReference())) {
+        throw new IllegalArgumentException("BlankNode identifier must not be empty");
+      }
+      return Values.bnode(values, blankNode.uniqueReference());
     }
     throw new IllegalArgumentException("Unsupported RDFTerm type: " + term.getClass());
   }

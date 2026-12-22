@@ -22,11 +22,12 @@ import java.util.List;
  * implementation. The factory takes it by value, as if it had been created by the factory's own methods from
  * its {@link IRI#getIRIString()}, its {@link BlankNode#uniqueReference()}, or its
  * {@link Literal#getLexicalForm()} with its {@link Literal#getLanguageTag()} or else its
- * {@link Literal#getDatatype()}; a literal that reports neither is an {@code xsd:string}. The same rejections
+ * {@link Literal#getDatatype()}; a literal that reports neither is an {@code xsd:string}, and one with a language
+ * tag is an {@code rdf:langString}, whatever other datatype it reports beside the tag. The same rejections
  * therefore apply: a {@link NullPointerException} if a string the term is made of is {@code null}, an
  * {@link IllegalArgumentException} for an IRI that is not absolute, an empty blank node identifier, an empty
  * language tag and {@code rdf:langString} without a language tag. {@code rdf:dirLangString} is rejected with a
- * language tag as well as without, since the base direction would be lost, and so is a term that is neither an
+ * language tag as well as without one, since the base direction would be lost, and so is a term that is neither an
  * IRI, a blank node nor a literal.</p>
  */
 public interface RDF extends IRIFactory {
