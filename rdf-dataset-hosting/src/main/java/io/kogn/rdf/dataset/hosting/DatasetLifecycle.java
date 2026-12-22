@@ -76,8 +76,7 @@ public interface DatasetLifecycle {
    * <p>A dataset whose store is held open by another owner of the same storage — another
    * lifecycle, in this process or in another one — is reported as a
    * {@link DatasetStoreLockedException}, with the backend's lock signal as cause, whether this call
-   * found the dataset existing or took it for new. A dataset the other owner is still creating is
-   * reported the same way, and is no deletion leftover. Such a call created nothing: no lease is taken,
+   * found the dataset existing or took it for new. Such a call created nothing: no lease is taken,
    * the on-create hook does not run, and the locked store's storage is left untouched.</p>
    *
    * @param id the dataset identifier; must not be {@code null}
@@ -89,7 +88,7 @@ public interface DatasetLifecycle {
    * @throws UncheckedIOException if the storage of the dataset cannot be read, so that it
    *     is unknown whether the dataset exists; the storage is then left untouched
    * @throws DatasetStoreLockedException if the dataset's store is locked by another owner of
-   *     the same storage, or is still being created by one
+   *     the same storage
    * @throws RuntimeException if the backend fails to open or create the store for any other
    *     reason, or if the on-create hook fails; the hook's exception is passed on unchanged, and
    *     an {@link Error} it raises is passed on as well
@@ -156,8 +155,8 @@ public interface DatasetLifecycle {
    * @throws NullPointerException if {@code id} is {@code null}
    * @throws IllegalArgumentException if this implementation cannot store a dataset under {@code id}
    * @throws IllegalStateException if the dataset has at least one open lease
-   * @throws DatasetStoreLockedException if another owner of the same storage is still creating the
-   *     dataset; its storage is left untouched
+   * @throws DatasetStoreLockedException if the dataset is not completely created and its store is
+   *     locked by another owner of the same storage; the storage is left untouched
    * @throws RuntimeException if shutting the store down fails (its storage is then left
    *     untouched and unmarked), if it cannot be determined whether there is storage to remove,
    *     or if removing it fails, leaving the dataset half gone
@@ -183,8 +182,8 @@ public interface DatasetLifecycle {
    * identifier once it has cleaned the leftover up itself is not something this
    * listing decides — only that it is not reported as usable while the leftover
    * stands. An implementation that can leave such a leftover behind names it through
-   * {@link DatasetMaintenance#listDeletionLeftovers()} instead. A dataset still being created is not
-   * usable yet and is named by neither listing.</p>
+   * {@link DatasetMaintenance#listDeletionLeftovers()} instead. A dataset this
+   * instance is still creating is not usable yet and is named by neither listing.</p>
    *
    * <p>The listing is all-or-nothing: if the storage cannot be read, or if it cannot be
    * determined whether an identifier carries a deletion leftover, this call

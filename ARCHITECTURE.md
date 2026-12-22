@@ -360,7 +360,7 @@ Settled semantics worth knowing before consuming it:
   store — the second one's `acquire` of the same dataset fails with
   `DatasetStoreLockedException`, the hosting port's subtype of
   `rdf-dataset`'s `DatasetStorageException`, with the engine's lock signal as
-  cause where the engine raised one, so a consumer can tell the user "another process holds this dataset"
+  cause, so a consumer can tell the user "another process holds this dataset"
   without importing an engine type. That call takes no lease, runs no on-create
   hook and removes nothing. Construct one lifecycle per storage location and
   share it across every logical repository that reads or writes
@@ -432,18 +432,16 @@ Settled semantics worth knowing before consuming it:
 - **A creation that is interrupted does not leave an acquirable dataset.** If the
   process is killed while the on-create hook is seeding, nothing rolls the
   creation back. The dataset's directory therefore carries a `.creating` file
-  from before the store writes anything until the hook has returned; a directory
-  still carrying it after a restart is treated exactly like the deletion leftover
-  of a failed delete below. Since the creation may just as well be running in
-  another process, the creator holds an operating-system lock on that file, which
-  vanishes with the process: while it is held, neither listing names the
-  identifier, and `acquire`, `delete` and `clearDeletionLeftover` refuse it with
-  `DatasetStoreLockedException`. Whoever clears such a leftover away locks the
-  file first and checks that it still is the one at the path, so a dataset
-  completed in that moment is refused, not deleted. Beyond that, several owners
-  working on the same dataset at the same time are not coordinated: one lifecycle
-  per storage location is the contract. A dataset without the file is intact, whatever
-  version wrote it. The marker covers the death of the process; after a power
+  from before the store writes anything until the hook has succeeded; if the file
+  cannot be written, the creation fails. A directory still carrying it after a
+  restart is treated like the deletion leftover of a failed delete below. While the
+  lifecycle itself is creating a dataset, neither of its listings names it. Before
+  such a leftover is cleared away, RDF4J's own lock on the store is asked for: if
+  another owner holds it, `acquire`, `delete` and `clearDeletionLeftover` fail with
+  `DatasetStoreLockedException` and touch nothing. That is a precaution, not
+  coordination: one lifecycle per storage location stays the contract, and the class
+  Javadoc of `DatasetLifecycleRdf4j` names what the lock does not cover. A dataset
+  without the file is intact, whatever version wrote it. The marker covers the death of the process; after a power
   failure a dataset's content is as durable as the `NativeStore` makes it.
 - **A `delete` that fails does not leave an acquirable dataset.** Removing a
   persistent dataset's storage is a directory walk, so it can fail in the middle
@@ -456,13 +454,11 @@ Settled semantics worth knowing before consuming it:
   very first file. The mark is a `.deleting` file written inside the dataset's
   own directory before the teardown starts and removed as the last thing in it, so
   it survives a process restart and a second `DatasetLifecycleRdf4j` instance over
-  the same storage root, not just the instance that attempted the delete. An
-  empty directory, all that is left if only its own removal fails, counts as a
-  leftover without a mark. If writing the file itself fails, only that instance
-  knows: it bars the identifier but removes nothing on its own, since another
-  owner may have created the dataset anew, and a repeated `delete` is the way on.
-  Otherwise the next `acquire` first retries the cleanup (an empty directory
-  needs none): it succeeds and the dataset is created and seeded afresh, or it fails
+  the same storage root, not just the instance that attempted the delete; an
+  in-process set is the fallback for when writing that file itself fails. An empty
+  directory, all that is left if only its own removal fails, counts as a leftover
+  without a mark. The next `acquire` first retries the
+  cleanup: it succeeds and the dataset is created and seeded afresh, or it fails
   again and `acquire` refuses the identifier with an `IllegalStateException` for
   as long as the leftover is there. `list` leaves the identifier out meanwhile,
   even though its directory still exists — the listing reports what an
