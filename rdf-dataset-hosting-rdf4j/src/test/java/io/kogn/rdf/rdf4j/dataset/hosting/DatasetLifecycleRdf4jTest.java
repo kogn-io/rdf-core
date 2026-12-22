@@ -22,8 +22,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -36,12 +36,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
-import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
-import org.eclipse.rdf4j.common.concurrent.locks.Lock;
 import org.eclipse.rdf4j.repository.Repository;
 import org.eclipse.rdf4j.repository.RepositoryException;
 import org.eclipse.rdf4j.repository.RepositoryLockedException;
-import org.eclipse.rdf4j.sail.helpers.DirectoryLockManager;
+import org.eclipse.rdf4j.sail.SailLockedException;
 import org.eclipse.rdf4j.sail.memory.MemoryStore;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -49,8 +47,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 
 import io.kogn.rdf.dataset.DatasetExport;
 import io.kogn.rdf.dataset.DatasetStorageException;
@@ -69,7 +65,6 @@ import io.kogn.rdf.dataset.hosting.DatasetStoreConfig.Persistence;
 import io.kogn.rdf.dataset.hosting.DatasetStoreLockedException;
 import io.kogn.rdf.rdf4j.RDF4JFactory;
 import io.kogn.rdf.rdf4j.RDF4JIRI;
-import io.kogn.rdf.rdf4j.dataset.hosting.DatasetStorage.DirectoryState;
 import io.kogn.rdf.terms.Graph;
 import io.kogn.rdf.terms.IRI;
 
@@ -719,8 +714,8 @@ class DatasetLifecycleRdf4jTest {
       // the intruder looked at the directory just before the owner created the store in it
       final DatasetStorage racingStorage = new DatasetStorage(root) {
         @Override
-        DirectoryState stateOf(final DatasetId candidate) {
-          return candidate.equals(id) ? DirectoryState.ABSENT : super.stateOf(candidate);
+        boolean isNew(final DatasetId candidate) {
+          return candidate.equals(id) || super.isNew(candidate);
         }
       };
       final AtomicInteger hookCalls = new AtomicInteger();
@@ -733,8 +728,7 @@ class DatasetLifecycleRdf4jTest {
             .hasCauseInstanceOf(RepositoryLockedException.class);
 
         assertThat(hookCalls).hasValue(0);
-        assertThat(directory.resolve(".creating")).doesNotExist();
-        assertThat(directory.resolve(".deleting")).doesNotExist();
+        assertThat(racingStorage.hasDeletionLeftover(id)).isFalse();
         try (Stream<Path> entries = Files.list(directory)) {
           assertThat(entries.count()).isPositive(); // the rollback did not wipe the owner's store
         }
@@ -1615,7 +1609,7 @@ class DatasetLifecycleRdf4jTest {
     }
 
     @Test
-    @DisplayName("a dataset another process is still creating is neither usable nor a leftover, and nothing removes it")
+    @DisplayName("a dataset another process is still creating cannot be used or removed, and gets completed")
     void creationRunningInAnotherProcess_isLeftAlone() throws Exception {
       final DatasetLifecycleRdf4j lc = seeding();
       try (CreatingProcess creating = CreatingProcess.startAndSeedHalf(root, id)) {
@@ -1625,6 +1619,7 @@ class DatasetLifecycleRdf4jTest {
       }
 
       assertThat(lc.list()).containsExactly(id);
+      assertThat(lc.listDeletionLeftovers()).isEmpty(); // the refused calls marked nothing
       try (DatasetHandle ds = lc.acquire(id)) {
         assertThat(ds.sparqlQuery().ask(ASK_BOTH_SEEDS)).isTrue();
       }
@@ -1650,255 +1645,103 @@ class DatasetLifecycleRdf4jTest {
 
     private void assertBeingCreatedElsewhere(final DatasetLifecycleRdf4j lc) {
       assertThat(lc.list()).isEmpty();
-      assertThat(lc.listDeletionLeftovers()).isEmpty();
       assertThatThrownBy(() -> lc.acquire(id)).isInstanceOf(DatasetStoreLockedException.class);
       assertThatThrownBy(() -> lc.clearDeletionLeftover(id)).isInstanceOf(DatasetStoreLockedException.class);
-      assertThatThrownBy(() -> lc.delete(id)).isInstanceOf(DatasetStoreLockedException.class);
-      assertThat(lc.listDeletionLeftovers()).isEmpty(); // the refused calls marked nothing
+      assertThatThrownBy(() -> lc.delete(id)).isInstanceOf(DatasetStoreLockedException.class)
+          .hasCauseInstanceOf(SailLockedException.class);
+      assertThat(directory.resolve(".deleting")).doesNotExist();
     }
 
     @Test
-    @DisplayName("a dataset completed by another owner after it was found unfinished is refused, not cleared away")
-    void clearDeletionLeftover_completedMeanwhile_isLeftAlone() {
-      final DatasetLifecycleRdf4j owner = seeding();
-      owner.acquire(id).close();
-      owner.shutDownAll();
-      final DatasetLifecycleRdf4j late = seeding(new DatasetStorage(root) {
-        @Override
-        DirectoryState stateOf(final DatasetId candidate) {
-          return DirectoryState.BEING_CREATED; // what it saw just before the owner finished
-        }
-      }, graphStore -> {
-      }, DatasetLifecycleRdf4j::shutDownIfInitialized);
+    @DisplayName("a lifecycle names a dataset it is still creating in neither of its listings")
+    void listings_whileCreating_nameTheDatasetInNeither() {
+      final List<DatasetId> listed = new ArrayList<>();
+      final DatasetLifecycleRdf4j lc = seeding(graphStore -> {
+        // from another thread: the hook's own one must not call the lifecycle
+        listed.addAll(CompletableFuture.supplyAsync(() -> lifecycle.list()).join());
+        listed.addAll(CompletableFuture.supplyAsync(() -> lifecycle.listDeletionLeftovers()).join());
+      });
 
-      assertThatThrownBy(() -> late.clearDeletionLeftover(id)).isInstanceOf(DatasetStoreLockedException.class);
-      assertThatThrownBy(() -> late.acquire(id)).isInstanceOf(DatasetStoreLockedException.class);
-
-      try (DatasetHandle ds = seeding().acquire(id)) {
-        assertThat(ds.sparqlQuery().ask(ASK_BOTH_SEEDS)).isTrue();
-      }
-      assertThat(seeds).hasValue(1);
-    }
-
-    @Test
-    @DisplayName("a dataset another owner completes while its marker is being taken over is refused and stays")
-    void markerRemovedWhileTakingItOver_datasetIsLeftAlone() throws Exception {
-      final DatasetLifecycleRdf4j owner = seeding();
-      owner.acquire(id).close();
-      owner.shutDownAll();
-      final Path markerFile = directory.resolve(CREATION_MARKER);
-      final DatasetLifecycleRdf4j late = new DatasetLifecycleRdf4j(new DatasetStoreConfig(Persistence.PERSISTENT),
-          new DatasetStorage(root) {
-            @Override
-            Optional<CreationMarker> takeOver(final Path file) throws IOException {
-              // the other owner is done at this very moment and opens the dataset
-              return CreationMarker.takeOver(file, () -> {
-                deleteUnchecked(file);
-                owner.acquire(id).close();
-              });
-            }
-          }, DatasetLifecycleRdf4j.DEFAULT_INDEX_SPEC, null, DatasetLifecycleRdf4j::shutDownIfInitialized);
-
-      for (final ThrowingCallable call : List.<ThrowingCallable>of(() -> late.acquire(id),
-          () -> late.clearDeletionLeftover(id), () -> late.delete(id))) {
-        Files.createFile(markerFile);
-
-        assertThatThrownBy(call).isInstanceOf(DatasetStoreLockedException.class);
-
-        assertThat(markerFile).doesNotExist();
-        owner.shutDownAll();
-        assertThat(late.list()).containsExactly(id);
-        try (DatasetHandle ds = owner.acquire(id)) {
-          assertThat(ds.sparqlQuery().ask(ASK_BOTH_SEEDS)).isTrue();
-        }
-      }
-      assertThat(seeds).hasValue(1);
-    }
-
-    private void deleteUnchecked(final Path file) {
-      try {
-        Files.delete(file);
-      } catch (final IOException e) {
-        throw new UncheckedIOException(e);
-      }
-    }
-
-    @Test
-    @DisplayName("a blank creation marker in a dataset is removed, not taken as a reason to delete the dataset")
-    void blankCreationMarker_inIntactDataset_neverDeletesIt() throws Exception {
-      final DatasetLifecycleRdf4j lc = seeding();
       lc.acquire(id).close();
-      lc.shutDownAll();
-      // whoever wrote it died between creating the file and writing its token, so it created nothing here
-      Files.createFile(directory.resolve(CREATION_MARKER));
 
-      assertThatThrownBy(() -> lc.clearDeletionLeftover(id)).isInstanceOf(DatasetStoreLockedException.class);
-
+      assertThat(listed).isEmpty();
       assertThat(lc.list()).containsExactly(id);
-      try (DatasetHandle ds = lc.acquire(id)) {
-        assertThat(ds.sparqlQuery().ask(ASK_BOTH_SEEDS)).isTrue();
-      }
-      assertThat(seeds).hasValue(1);
     }
 
     @Test
-    @DisplayName("a blank creation marker alone in its directory is a leftover that acquire clears away")
-    void blankCreationMarker_alone_isCleared() throws Exception {
-      Files.createDirectories(directory);
-      Files.createFile(directory.resolve(CREATION_MARKER));
-      final DatasetLifecycleRdf4j lc = seeding();
-      assertThat(lc.listDeletionLeftovers()).containsExactly(id);
-
-      try (DatasetHandle ds = lc.acquire(id)) {
-        assertThat(ds.sparqlQuery().ask(ASK_BOTH_SEEDS)).isTrue();
-      }
-    }
-
-    /** The storage of a lifecycle that is interrupted by {@code action} just before it looks for the first marker. */
-    private DatasetStorage interruptedBeforeTheMarkers(final DirectoryState firstSeen, final Runnable action) {
-      return new DatasetStorage(root) {
-        private boolean stateWasSeen = firstSeen == null;
-        private boolean interrupted;
-
-        @Override
-        DirectoryState stateOf(final DatasetId candidate) {
-          if (!stateWasSeen) {
-            stateWasSeen = true;
-            return firstSeen;
-          }
-          return super.stateOf(candidate);
-        }
-
-        @Override
-        boolean exists(final Path path) {
-          if (!interrupted && path.getFileName().toString().startsWith(".")) {
-            interrupted = true;
-            action.run();
-          }
-          return super.exists(path);
-        }
-      };
-    }
-
-    @Test
-    @DisplayName("a dataset that disappears while its state is being determined is created anew, hook included")
-    void acquire_directoryDisappearsWhileLookingForMarkers_isSeeded() {
-      final DatasetLifecycleRdf4j other = new DatasetLifecycleRdf4j(new DatasetStoreConfig(Persistence.PERSISTENT),
-          root);
-      other.acquire(id).close();
-      other.shutDownAll(); // so that no store lock stands in for the check
-      final DatasetLifecycleRdf4j lc = seeding(interruptedBeforeTheMarkers(null, () -> other.delete(id)),
-          graphStore -> {
-          }, DatasetLifecycleRdf4j::shutDownIfInitialized);
-
-      try (DatasetHandle ds = lc.acquire(id)) {
-        assertThat(ds.sparqlQuery().ask(ASK_BOTH_SEEDS)).isTrue();
-      }
-      assertThat(seeds).hasValue(1);
-    }
-
-    @Test
-    @DisplayName("a dataset that turns up and disappears again while one is being created is not taken for existing")
-    void acquire_directoryDisappearsWhileBeginningTheCreation_isRefused() {
-      final DatasetLifecycleRdf4j other = new DatasetLifecycleRdf4j(new DatasetStoreConfig(Persistence.PERSISTENT),
-          root);
-      other.acquire(id).close();
-      other.shutDownAll(); // so that no store lock stands in for the check
-      final DatasetLifecycleRdf4j lc = seeding(
-          interruptedBeforeTheMarkers(DirectoryState.ABSENT, () -> other.delete(id)), graphStore -> {
-          }, DatasetLifecycleRdf4j::shutDownIfInitialized);
-
-      assertThatThrownBy(() -> lc.acquire(id)).isInstanceOf(DatasetStoreLockedException.class);
-
-      try (DatasetHandle ds = lc.acquire(id)) {
-        assertThat(ds.sparqlQuery().ask(ASK_BOTH_SEEDS)).isTrue();
-      }
-      assertThat(seeds).hasValue(1);
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {".creating", ".deleting"})
-    @DisplayName("taking a leftover's marker over writes nothing, so a leftover can go when the disk is full")
-    void leftover_isTakenOverWithoutWriting(final String marker) throws Exception {
-      final DatasetLifecycleRdf4j creator = seeding();
-      creator.acquire(id).close();
-      creator.shutDownAll();
-      final Path markerFile = Files.createFile(directory.resolve(marker));
-      final AtomicReference<String> contentAtTheEnd = new AtomicReference<>();
+    @DisplayName("a creation whose rollback fails as well is a leftover, for this instance and after a restart")
+    void rollbackFails_isALeftover() {
+      final AtomicBoolean failing = new AtomicBoolean(true);
       final DatasetLifecycleRdf4j lc = seeding(new DatasetStorage(root) {
         @Override
         void deleteDirectory(final DatasetId toDelete) {
-          // the lock is on this process, reading the file through another channel does no harm in a test
-          contentAtTheEnd.set(readUnchecked(markerFile));
+          if (failing.get()) {
+            throw new UncheckedIOException(new IOException("simulated disk failure"));
+          }
           super.deleteDirectory(toDelete);
         }
       }, graphStore -> {
+        if (failing.get()) {
+          throw new IllegalArgumentException("seeding failed");
+        }
       }, DatasetLifecycleRdf4j::shutDownIfInitialized);
 
-      lc.delete(id);
+      assertThatThrownBy(() -> lc.acquire(id)).isInstanceOf(IllegalArgumentException.class);
 
-      assertThat(contentAtTheEnd).hasValue("");
-      assertThat(root).isEmptyDirectory();
-    }
-
-    private String readUnchecked(final Path file) {
-      try {
-        return Files.readString(file);
-      } catch (final IOException e) {
-        throw new UncheckedIOException(e);
-      }
-    }
-
-    @Test
-    @DisplayName("a dataset another owner created after a failed delete is not taken for the leftover of that delete")
-    void failedDelete_datasetCreatedAnewByAnotherOwner_isIntact() throws Exception {
-      final DatasetLifecycleRdf4j lc = new DatasetLifecycleRdf4j(new DatasetStoreConfig(Persistence.PERSISTENT), root);
-      lc.acquire(id).close();
-      withRootReadOnly(() -> assertThatThrownBy(() -> lc.delete(id)).isInstanceOf(UncheckedIOException.class));
-      final DatasetLifecycleRdf4j owner = seeding();
-      owner.acquire(id).close();
-
-      assertThat(lc.list()).containsExactly(id);
-      assertThat(lc.listDeletionLeftovers()).isEmpty();
-      assertThatThrownBy(() -> lc.clearDeletionLeftover(id)).isInstanceOf(IllegalStateException.class);
-      try (DatasetHandle ds = owner.acquire(id)) {
+      assertThat(lc.list()).isEmpty();
+      assertThat(lc.listDeletionLeftovers()).containsExactly(id);
+      assertThat(new DatasetStorage(root).listDeletionLeftovers()).containsExactly(id);
+      failing.set(false);
+      try (DatasetHandle ds = lc.acquire(id)) {
         assertThat(ds.sparqlQuery().ask(ASK_BOTH_SEEDS)).isTrue();
       }
     }
 
     @Test
-    @DisplayName("a delete that could not even be marked bars the id, but only another delete removes what is there")
-    void failedDelete_withoutMarker_barsButNeverDeletesOnItsOwn() throws Exception {
-      final DatasetLifecycleRdf4j lc = seeding();
-      lc.acquire(id).close();
-      final Set<PosixFilePermission> original = Files.getPosixFilePermissions(directory);
-      Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString("r-x------"));
-      try {
-        assumeFalse(Files.isWritable(directory), "running with privileges that ignore directory permissions");
-        assertThatThrownBy(() -> lc.delete(id)).isInstanceOf(RuntimeException.class);
-      } finally {
-        Files.setPosixFilePermissions(directory, original);
-      }
+    @DisplayName("a creation is rolled back even if its store could not be shut down, and leaves no trace in the lifecycle")
+    void rollback_storeStillOpen_removesTheStorage() {
+      final AtomicReference<Repository> stillOpen = new AtomicReference<>();
+      final DatasetLifecycleRdf4j lc = seeding(new DatasetStorage(root), graphStore -> {
+        throw new IllegalArgumentException("seeding failed");
+      }, repository -> {
+        stillOpen.set(repository);
+        throw new RepositoryException("simulated teardown failure");
+      });
 
-      // what is there now may be the rest of the delete or a dataset another owner created since
-      assertThat(lc.list()).isEmpty();
-      assertThat(lc.listDeletionLeftovers()).containsExactly(id);
-      assertThatThrownBy(() -> lc.acquire(id)).isInstanceOf(IllegalStateException.class);
-      assertThatThrownBy(() -> lc.clearDeletionLeftover(id)).isInstanceOf(IllegalStateException.class);
-      assertThat(directory).isNotEmptyDirectory();
+      assertThatThrownBy(() -> lc.acquire(id)).isInstanceOf(IllegalArgumentException.class);
 
-      lc.delete(id);
       assertThat(root).isEmptyDirectory();
+      assertThatCode(() -> stillOpen.get().shutDown()).doesNotThrowAnyException();
+      final DatasetLifecycleRdf4j other = seeding();
+      other.acquire(id).close();
+      assertThat(lc.list()).containsExactly(id);
     }
 
-    private void withRootReadOnly(final Runnable action) throws IOException {
-      final Set<PosixFilePermission> original = Files.getPosixFilePermissions(root);
-      Files.setPosixFilePermissions(root, PosixFilePermissions.fromString("r-x------"));
+    @Test
+    @DisplayName("a delete that could not even be marked is remembered in the process, and acquire cleans up after it")
+    void failedDelete_withoutMarker_isRemembered() throws Exception {
+      final DatasetLifecycleRdf4j lc = seeding();
+      lc.acquire(id).close();
+      withReadOnly(directory, () -> assertThatThrownBy(() -> lc.delete(id)).isInstanceOf(UncheckedIOException.class));
+
+      assertThat(directory.resolve(".deleting")).doesNotExist();
+      assertThat(lc.list()).isEmpty();
+      assertThat(lc.listDeletionLeftovers()).containsExactly(id);
+      try (DatasetHandle ds = lc.acquire(id)) {
+        assertThat(ds.sparqlQuery().ask(ASK_BOTH_SEEDS)).isTrue();
+      }
+      assertThat(seeds).hasValue(2);
+    }
+
+    /** Runs {@code action} while no entry of {@code readOnly} can be made or removed; skipped where that binds nobody. */
+    private void withReadOnly(final Path readOnly, final Runnable action) throws IOException {
+      final Set<PosixFilePermission> original = Files.getPosixFilePermissions(readOnly);
+      Files.setPosixFilePermissions(readOnly, PosixFilePermissions.fromString("r-x------"));
       try {
-        assumeFalse(Files.isWritable(root), "running with privileges that ignore directory permissions");
+        assumeFalse(Files.isWritable(readOnly), "running with privileges that ignore directory permissions");
         action.run();
       } finally {
-        Files.setPosixFilePermissions(root, original);
+        Files.setPosixFilePermissions(readOnly, original);
       }
     }
 
@@ -1949,47 +1792,14 @@ class DatasetLifecycleRdf4jTest {
     }
 
     @Test
-    @DisplayName("a store found locked although it was taken for new gets no creation marker left in it")
-    void acquire_storeLockedByAnOwnerWithoutMarker_leavesNoMarker() {
-      final AtomicReference<Lock> ownersLock = new AtomicReference<>();
-      final DatasetLifecycleRdf4j lc = new DatasetLifecycleRdf4j(new DatasetStoreConfig(Persistence.PERSISTENT),
-          new DatasetStorage(root) {
-            @Override
-            boolean beginCreation(final DatasetId created) {
-              final boolean isNew = super.beginCreation(created);
-              // an owner that writes no marker (an earlier version) locks the store at this very moment
-              ownersLock.set(new DirectoryLockManager(directory.toFile()).tryLock());
-              return isNew;
-            }
-          }, DatasetLifecycleRdf4j.DEFAULT_INDEX_SPEC, null, DatasetLifecycleRdf4j::shutDownIfInitialized);
-
-      assertThatThrownBy(() -> lc.acquire(id)).isInstanceOf(DatasetStoreLockedException.class);
-
-      try {
-        assertThat(directory.resolve("lock")).exists();
-        assertThat(directory.resolve(CREATION_MARKER)).doesNotExist();
-        assertThat(lc.listDeletionLeftovers()).isEmpty();
-      } finally {
-        ownersLock.get().release();
-      }
-    }
-
-    @Test
     @DisplayName("a delete that fails at the emptied directory is still reported as a leftover after a restart")
     void delete_failsAtTheDirectoryItself_isReportedAfterRestart() throws Exception {
       final DatasetLifecycleRdf4j first = seeding();
       first.acquire(id).close();
-      first.shutDownAll();
-      final Set<PosixFilePermission> original = Files.getPosixFilePermissions(root);
-      Files.setPosixFilePermissions(root, PosixFilePermissions.fromString("r-x------")); // no entry can be removed
-      try {
-        assumeFalse(Files.isWritable(root), "running with privileges that ignore directory permissions");
-
+      withReadOnly(root, () -> {
         assertThatThrownBy(() -> first.delete(id)).isInstanceOf(UncheckedIOException.class);
         assertThat(first.listDeletionLeftovers()).containsExactly(id);
-      } finally {
-        Files.setPosixFilePermissions(root, original);
-      }
+      });
       final DatasetLifecycleRdf4j second = seeding(); // nothing but the storage knows about the delete
 
       assertThat(directory).isEmptyDirectory();
@@ -2002,21 +1812,15 @@ class DatasetLifecycleRdf4jTest {
     @Test
     @DisplayName("an empty directory holds nothing to clean up: acquire creates the dataset in it, even if it is fixed")
     void acquire_emptyDirectory_createsInPlace() throws Exception {
+      Files.createDirectories(directory);
       final DatasetLifecycleRdf4j lc = seeding();
-      lc.acquire(id).close();
-      final Set<PosixFilePermission> original = Files.getPosixFilePermissions(root);
-      Files.setPosixFilePermissions(root, PosixFilePermissions.fromString("r-x------"));
-      try {
-        assumeFalse(Files.isWritable(root), "running with privileges that ignore directory permissions");
-        assertThatThrownBy(() -> lc.delete(id)).isInstanceOf(UncheckedIOException.class);
 
+      withReadOnly(root, () -> {
         try (DatasetHandle ds = lc.acquire(id)) {
           assertThat(ds.sparqlQuery().ask(ASK_BOTH_SEEDS)).isTrue();
         }
-      } finally {
-        Files.setPosixFilePermissions(root, original);
-      }
-      assertThat(seeds).hasValue(2);
+      });
+
       assertThat(lc.list()).containsExactly(id);
       assertThat(lc.listDeletionLeftovers()).isEmpty();
     }
@@ -2026,18 +1830,28 @@ class DatasetLifecycleRdf4jTest {
     void acquire_directoryCannotBeMade_fails() throws Exception {
       Files.createDirectory(root);
       final DatasetLifecycleRdf4j lc = seeding();
-      final Set<PosixFilePermission> original = Files.getPosixFilePermissions(root);
-      Files.setPosixFilePermissions(root, PosixFilePermissions.fromString("r-x------"));
-      try {
-        assumeFalse(Files.isWritable(root), "running with privileges that ignore directory permissions");
 
-        assertThatThrownBy(() -> lc.acquire(id)).isInstanceOf(UncheckedIOException.class);
-      } finally {
-        Files.setPosixFilePermissions(root, original);
-      }
+      withReadOnly(root, () -> assertThatThrownBy(() -> lc.acquire(id)).isInstanceOf(UncheckedIOException.class));
 
       assertThat(root).isEmptyDirectory();
       assertThat(seeds).hasValue(0);
+    }
+
+    @Test
+    @DisplayName("a creation whose marker cannot be written fails before the store writes anything")
+    void acquire_markerCannotBeWritten_fails() throws Exception {
+      Files.createDirectories(directory);
+      final DatasetLifecycleRdf4j lc = seeding();
+      final Set<PosixFilePermission> original = Files.getPosixFilePermissions(directory);
+      Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString("r-x------"));
+      withReadOnly(root, () -> assertThatThrownBy(() -> lc.acquire(id)).isInstanceOf(UncheckedIOException.class)
+          .hasMessageContaining("cannot create the dataset storage"));
+      Files.setPosixFilePermissions(directory, original);
+
+      assertThat(lc.listDeletionLeftovers()).containsExactly(id); // the empty directory could not be removed
+      assertThat(seeds).hasValue(0);
+      lc.acquire(id).close();
+      assertThat(lc.list()).containsExactly(id);
     }
 
     @Test
