@@ -39,7 +39,9 @@ import io.kogn.rdf.terms.RDFTerm;
  * a parse failure as the neutral {@link MalformedSparqlException} and every other failure as the
  * neutral {@link SparqlEvaluationException}, with the original kept as cause. A query of the wrong
  * form is a defect of the call: {@link #preparedSelect}, {@link #preparedConstruct} and
- * {@link #preparedAsk} report it as an {@link IllegalArgumentException}.</p>
+ * {@link #preparedAsk} report it as an {@link IllegalArgumentException}. Both checks are RDF4J's:
+ * a repository that does not parse while preparing fails only at evaluation, see
+ * {@link SparqlQueryRdf4j}.</p>
  *
  * <p>The catch is {@link RuntimeException}, not RDF4J's own {@code RDF4JException}, for the same
  * reason {@code DatasetExportRdf4j} catches broadly: a sail — an inferencer, a federation — may

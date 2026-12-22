@@ -8,6 +8,7 @@ import org.eclipse.rdf4j.model.Resource;
 import org.eclipse.rdf4j.model.Value;
 import org.eclipse.rdf4j.model.impl.LinkedHashModel;
 import org.eclipse.rdf4j.model.util.Values;
+import org.eclipse.rdf4j.model.vocabulary.RDF;
 
 import io.kogn.rdf.terms.BlankNode;
 import io.kogn.rdf.terms.BlankNodeOrIRI;
@@ -37,6 +38,8 @@ public final class GraphModelConverter {
    *
    * @param graph the graph to convert; must not be {@code null}
    * @return an equivalent {@link LinkedHashModel}
+   * @throws IllegalArgumentException if RDF4J rejects a term, or a foreign literal carries the
+   *     RDF 1.2 datatype {@code rdf:dirLangString}
    */
   public static Model toModel(ReadableGraph graph) {
     Model model = new LinkedHashModel();
@@ -60,11 +63,20 @@ public final class GraphModelConverter {
     return Values.iri(iri.getIRIString());
   }
 
+  /** A foreign literal can carry the datatype, but not the direction, which would be lost. */
+  private static void rejectDirLangString(Literal literal) {
+    if (literal.getDatatype() != null && RDF.DIRLANGSTRING.stringValue().equals(literal.getDatatype().getIRIString())) {
+      throw new IllegalArgumentException(
+          "RDF 1.2 directional language string is not supported by the port data model (" + RDF.DIRLANGSTRING + ")");
+    }
+  }
+
   private static Value toValue(RDFTerm term) {
     if (term instanceof IRI iri) {
       return Values.iri(iri.getIRIString());
     }
     if (term instanceof Literal literal) {
+      rejectDirLangString(literal);
       if (literal.getLanguageTag().isPresent()) {
         return Values.literal(literal.getLexicalForm(), literal.getLanguageTag().get());
       }
