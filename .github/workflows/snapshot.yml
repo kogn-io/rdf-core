@@ -22,7 +22,7 @@ on:
   pull_request:
     branches:
       - main
-  # Manual run, for the case below: the remote snapshot metadata is broken.
+  # Manual run, also for the case below: the remote snapshot metadata is broken.
   workflow_dispatch:
     inputs:
       lax-checksums:
@@ -37,7 +37,6 @@ on:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-  workflow_dispatch:
 
 # Least privilege, pinned rather than inherited: the job only reads the code —
 # the Central credentials come from secrets, not from GITHUB_TOKEN.
