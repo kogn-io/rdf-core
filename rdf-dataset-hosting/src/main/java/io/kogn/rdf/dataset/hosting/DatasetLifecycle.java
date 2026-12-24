@@ -139,7 +139,9 @@ public interface DatasetLifecycle {
    *
    * <p>Returning normally means that nothing of the dataset is left in the storage; that includes an
    * identifier there was no dataset under. If it cannot be determined whether there is anything to
-   * delete, this call fails like any delete that did not finish.</p>
+   * delete, this call fails like any delete that did not finish. Storage that something other than the
+   * implementation arranged, such as a link in place of a directory, is outside this promise; the
+   * implementation documents what it does there.</p>
    *
    * <p>Deleting a dataset's storage need not be atomic, so this call can fail with
    * the dataset half gone. What is left over, the deletion leftover, is then no longer a dataset an
