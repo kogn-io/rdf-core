@@ -299,6 +299,36 @@ class BaseRebaserTest {
         .withMessageStartingWith("[UNSUPPORTED_TERM]");
   }
 
+  @Test
+  @DisplayName("a foreign literal of datatype rdf:dirLangString is rejected as [UNSUPPORTED_TERM], not renamed without its direction")
+  void rejectsDirectionalLanguageString() {
+    final Literal directional = new Literal() {
+      @Override
+      public String ntriplesString() {
+        return "\"x\"@en--ltr";
+      }
+
+      @Override
+      public String getLexicalForm() {
+        return "x";
+      }
+
+      @Override
+      public IRI getDatatype() {
+        return rdf.createIRI("http://www.w3.org/1999/02/22-rdf-syntax-ns#dirLangString");
+      }
+
+      @Override
+      public Optional<String> getLanguageTag() {
+        return Optional.of("en");
+      }
+    };
+
+    assertThatExceptionOfType(IllegalArgumentException.class)
+        .isThrownBy(() -> rebaser.rebase(graphOf(tripleWithObject(directional)), provisional, provisional))
+        .withMessageStartingWith("[UNSUPPORTED_TERM]");
+  }
+
   private Triple tripleWithObject(final RDFTerm object) {
     return new Triple() {
       @Override
@@ -323,7 +353,7 @@ class BaseRebaserTest {
   void literalWithoutDatatypeIsRenamedAsXsdString() {
     final IRI xsd = rdf.createIRI("http://www.w3.org/2001/XMLSchema");
     final Graph graph = rdf.createGraph();
-    graph.add(rdf.createTriple(xsd, p, new LiteralWithoutDatatype("v")));
+    graph.add(xsd, p, new LiteralWithoutDatatype("v"));
     final IRI identifier = generator.generateIRI(xsd, graph);
 
     final Graph rebased = rebaser.rebase(graph, xsd, identifier);

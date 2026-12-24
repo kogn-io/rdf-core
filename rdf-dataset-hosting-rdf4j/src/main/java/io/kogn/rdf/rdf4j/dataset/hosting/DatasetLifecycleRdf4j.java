@@ -499,10 +499,9 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
    * unconditionally, including ones with an open {@link DatasetHandle}. Any handle
    * still open at that point keeps its {@code closed} flag {@code false} — its
    * accessors do not yet throw — but operating on the now-shut-down store fails
-   * with the port's storage failure ({@code DatasetStorageException},
-   * {@code SparqlEvaluationException} or {@code RdfExportException}); the store is not
-   * started again, so an in-memory store does not come back empty and a persistent one
-   * does not lock its directory again. Call this only when
+   * with a {@code DatasetStorageException} on every port; the store is not started again, so
+   * an in-memory store does not come back empty and a persistent one does not lock its
+   * directory again. Call this only when
    * the process is going down anyway (e.g. {@code @PreDestroy} or test tear-down),
    * never as a substitute for releasing leases in the normal course of business. If
    * any dataset still has an open lease, a warning is logged naming it before
@@ -567,11 +566,11 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
     final boolean isNew;
     final Repository repository;
     if (config.persistence() == Persistence.IN_MEMORY) {
-      repository = new OneShotSailRepository(new MemoryStore());
+      repository = new OneShotSailRepository(new RDF11Sail(new MemoryStore()));
       isNew = true;
     } else {
       isNew = storage.isNew(id);
-      repository = new OneShotSailRepository(new NativeStore(storage.directoryOf(id), indexSpec));
+      repository = new OneShotSailRepository(new RDF11Sail(new NativeStore(storage.directoryOf(id), indexSpec)));
       if (isNew) {
         storage.beginCreation(id);
       }

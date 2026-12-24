@@ -26,6 +26,7 @@ public class SimpleRdf implements RDF {
   private static final String DIR_LANG_STRING = "http://www.w3.org/1999/02/22-rdf-syntax-ns#dirLangString";
 
   private static final IRI XSD_STRING_IRI = new SimpleIRI(XSD_STRING);
+  private static final IRI LANG_STRING_IRI = new SimpleIRI(LANG_STRING);
 
   /** Creates a new {@code SimpleRdf} factory. */
   public SimpleRdf() {
@@ -44,12 +45,13 @@ public class SimpleRdf implements RDF {
   @Override
   public Literal createLiteral(String lexicalForm, String languageTag) {
     Objects.requireNonNull(languageTag, "languageTag must not be null");
-    return new SimpleLiteral(lexicalForm, new SimpleIRI(LANG_STRING), languageTag);
+    return new SimpleLiteral(lexicalForm, LANG_STRING_IRI, languageTag);
   }
 
   @Override
   public Literal createLiteral(String lexicalForm, IRI datatype) {
-    return new SimpleLiteral(lexicalForm, datatype, null);
+    Objects.requireNonNull(datatype, "datatype must not be null");
+    return new SimpleLiteral(lexicalForm, own(datatype), null);
   }
 
   @Override
@@ -64,7 +66,10 @@ public class SimpleRdf implements RDF {
 
   @Override
   public Triple createTriple(BlankNodeOrIRI subject, IRI predicate, RDFTerm object) {
-    return new SimpleTriple(subject, predicate, object);
+    Objects.requireNonNull(subject, "subject must not be null");
+    Objects.requireNonNull(predicate, "predicate must not be null");
+    Objects.requireNonNull(object, "object must not be null");
+    return new SimpleTriple((BlankNodeOrIRI) own(subject), own(predicate), own(object));
   }
 
   @Override
@@ -82,7 +87,7 @@ public class SimpleRdf implements RDF {
     BlankNode head = createBlankNode();
     BlankNode node = head;
     for (int i = 0; i < items.size(); i++) {
-      graph.add(node, VocabRdf.FIRST, items.get(i));
+      graph.add(node, VocabRdf.FIRST, own(items.get(i)));
       boolean last = i == items.size() - 1;
       RDFTerm rest = last ? VocabRdf.NIL : createBlankNode();
       graph.add(node, VocabRdf.REST, rest);
@@ -91,6 +96,37 @@ public class SimpleRdf implements RDF {
       }
     }
     return new RDFList(head, graph);
+  }
+
+  private static IRI own(final IRI iri) {
+    return iri instanceof SimpleIRI ? iri : new SimpleIRI(iri.getIRIString());
+  }
+
+  /** Takes a term by value: a term of another implementation is re-created under the rules of this factory. */
+  private static RDFTerm own(final RDFTerm term) {
+    Objects.requireNonNull(term, "term must not be null");
+    return switch (term) {
+    case SimpleIRI iri -> iri;
+    case SimpleBlankNode blankNode -> blankNode;
+    case SimpleLiteral literal -> literal;
+    case IRI iri -> own(iri);
+    case BlankNode blankNode -> new SimpleBlankNode(blankNode.uniqueReference());
+    case Literal literal -> own(literal);
+    default -> throw new IllegalArgumentException("Unsupported RDFTerm type: " + term.getClass());
+    };
+  }
+
+  private static Literal own(final Literal literal) {
+    final IRI datatype = literal.getDatatype() == null ? XSD_STRING_IRI : literal.getDatatype();
+    final Optional<String> languageTag = literal.getLanguageTag();
+    if (languageTag.isEmpty()) {
+      return new SimpleLiteral(literal.getLexicalForm(), own(datatype), null);
+    }
+    if (DIR_LANG_STRING.equals(datatype.getIRIString())) {
+      throw new IllegalArgumentException(
+          "a directional language string (rdf:dirLangString) is RDF 1.2 and has no representation in this data model");
+    }
+    return new SimpleLiteral(literal.getLexicalForm(), LANG_STRING_IRI, languageTag.get());
   }
 
   record SimpleBlankNode(String identifier) implements BlankNode {

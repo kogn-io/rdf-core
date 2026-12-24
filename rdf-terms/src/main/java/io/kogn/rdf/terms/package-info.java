@@ -11,8 +11,10 @@
  * extensions have no representation here: triple terms ({@code <<( s p o )>>}, including the
  * ones the reification syntax {@code << s p o >>} produces) and directional language strings
  * ({@code "…"@en--ltr}, {@code rdf:dirLangString}). A backend store may still accept such
- * content. Keeping it out of the store is the caller's responsibility, not something the ports
- * check on write; each implementation states what it enforces when it meets some. The factories
+ * content. The dataset ports reject it when a read would have to convert it; whether a SPARQL
+ * update can store it depends on the store: one built by this library's hosting adapter
+ * ({@code rdf-dataset-hosting-rdf4j}) refuses it, for one the caller supplies, keeping it out is
+ * the caller's responsibility. The factories
  * of this module reject {@code rdf:dirLangString} as a plain datatype, see
  * {@link io.kogn.rdf.terms.RDF#createLiteral(String, io.kogn.rdf.terms.IRI)}.</p>
  *

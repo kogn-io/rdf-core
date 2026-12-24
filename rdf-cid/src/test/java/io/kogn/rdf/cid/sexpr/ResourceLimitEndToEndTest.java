@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 
 import io.kogn.rdf.cid.AsWrittenLiteral;
 import io.kogn.rdf.cid.AsWrittenRDF;
+import io.kogn.rdf.cid.AsWrittenTriple;
 import io.kogn.rdf.cid.CanonicalizationResourceLimitExceededException;
 import io.kogn.rdf.terms.BlankNode;
 import io.kogn.rdf.terms.BlankNodeOrIRI;
@@ -127,7 +128,7 @@ class ResourceLimitEndToEndTest {
     IRI label = rdf.createIRI(EX + "label");
     for (int hub = 0; hub < 24; hub++) {
       BlankNode hubNode = rdf.createBlankNode("h" + hub);
-      triples.add(rdf.createTriple(hubNode, label, new AsWrittenLiteral("v", "EN")));
+      triples.add(new AsWrittenTriple(hubNode, label, new AsWrittenLiteral("v", "EN")));
       triples.add(rdf.createTriple(hubNode, label, rdf.createLiteral("v", "en")));
     }
 
@@ -140,7 +141,7 @@ class ResourceLimitEndToEndTest {
     BlankNode child = rdf.createBlankNode("c");
     IRI label = rdf.createIRI(EX + "label");
     List<Triple> both = List.of(rdf.createTriple(root, member, child),
-        rdf.createTriple(child, label, new AsWrittenLiteral("v", "EN")),
+        new AsWrittenTriple(child, label, new AsWrittenLiteral("v", "EN")),
         rdf.createTriple(child, label, rdf.createLiteral("v", "en")));
     List<Triple> one = List.of(rdf.createTriple(root, member, child),
         rdf.createTriple(child, label, rdf.createLiteral("v", "en")));
@@ -221,7 +222,7 @@ class ResourceLimitEndToEndTest {
       for (int l = 0; l < 8; l++) {
         BlankNode child = rdf.createBlankNode("l" + h + "_" + l);
         triples.add(rdf.createTriple(hub, item, child));
-        triples.add(rdf.createTriple(child, label, new AsWrittenLiteral("v", l < 4 ? firstHalfTag : secondHalfTag)));
+        triples.add(new AsWrittenTriple(child, label, new AsWrittenLiteral("v", l < 4 ? firstHalfTag : secondHalfTag)));
       }
     }
     return triples;

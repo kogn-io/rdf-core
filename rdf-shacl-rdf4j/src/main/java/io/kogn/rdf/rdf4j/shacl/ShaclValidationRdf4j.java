@@ -3,8 +3,11 @@
 
 package io.kogn.rdf.rdf4j.shacl;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -20,8 +23,8 @@ import org.eclipse.rdf4j.model.Resource;
 import org.eclipse.rdf4j.model.Statement;
 import org.eclipse.rdf4j.model.Value;
 import org.eclipse.rdf4j.model.impl.LinkedHashModel;
-import org.eclipse.rdf4j.model.vocabulary.DASH;
 import org.eclipse.rdf4j.model.vocabulary.RDF;
+import org.eclipse.rdf4j.model.vocabulary.RDFS;
 import org.eclipse.rdf4j.model.vocabulary.RSX;
 import org.eclipse.rdf4j.model.vocabulary.SHACL;
 import org.eclipse.rdf4j.sail.Sail;
@@ -29,7 +32,6 @@ import org.eclipse.rdf4j.sail.SailConnection;
 import org.eclipse.rdf4j.sail.memory.MemoryStore;
 import org.eclipse.rdf4j.sail.shacl.ShaclValidator;
 import org.eclipse.rdf4j.sail.shacl.ast.ShaclUnsupportedException;
-import org.eclipse.rdf4j.sail.shacl.results.ValidationReport;
 
 import io.kogn.rdf.rdf4j.shacl.internal.GraphModelConverter;
 import io.kogn.rdf.shacl.Severity;
@@ -52,48 +54,123 @@ import io.kogn.rdf.terms.SimpleRdf;
  * no state is shared across calls, matching the stateless, non-transactional contract
  * of the port.</p>
  *
- * <h2>RDF4J's proprietary SHACL extensions are switched off</h2>
+ * <h2>A shapes graph is evaluated in full or rejected</h2>
  *
- * <p>This adapter always builds with {@code setEclipseRdf4jShaclExtensions(false)}, which
- * makes RDF4J's {@code http://rdf4j.org/shacl-extensions#} vocabulary (below:
- * {@code rdf4j-ext:}) inert <em>as a whole</em>: a shapes graph may carry those predicates
- * and gets no error for it, they simply carry no meaning here. Two consequences are worth
- * naming:</p>
+ * <p>RDF4J accepts constructs it does not evaluate — at most it logs a warning — and the report then
+ * conforms for data the shapes forbid. A shapes graph using such a construct is therefore rejected
+ * with a {@link ShaclValidationException} naming it, before RDF4J sees it. Rejected are:</p>
  *
  * <ul>
- *   <li>{@code rdf4j-ext:rdfsSubClassReasoning} on a shape does not override
- *       {@link ValidationOptions} for that shape. {@link ValidationOptions} is the sole
- *       authority over reasoning behavior; a shapes graph cannot silently flip a setting the
- *       caller made explicit.</li>
- *   <li>{@code rdf4j-ext:targetShape} selects nothing, so a shape whose <em>only</em> target
- *       is that predicate has no target at all and never fires. The failure mode is a
- *       <strong>silently conforming report</strong>, not an error — shapes that relied on it
- *       have to target with standard SHACL instead ({@code sh:targetClass},
- *       {@code sh:targetNode}, {@code sh:targetSubjectsOf}, {@code sh:targetObjectsOf}).
- *       {@code rdf4j-ext:includeInferredStatements} is inert likewise, though it would change
- *       nothing here anyway: both graphs are loaded into plain in-memory sails with no
- *       inferencer, so there are no inferred statements to include.</li>
+ *   <li>a repetition path — {@code sh:zeroOrMorePath}, {@code sh:oneOrMorePath} or
+ *       {@code sh:zeroOrOnePath} — at any depth of a path expression, also inside a sequence,
+ *       an alternative or an inverse path;</li>
+ *   <li>{@code sh:xone}, on a node or a property shape; it is not rewritten into
+ *       {@code sh:or}, {@code sh:and} and {@code sh:not};</li>
+ *   <li>{@code sh:qualifiedValueShapesDisjoint} with the value {@code true}, where a sibling property
+ *       shape has another qualified value shape; without one the property has no effect;</li>
+ *   <li>{@code sh:flags} with a flag RDF4J does not know ({@code i}, {@code s}, {@code m} and
+ *       {@code x} are the ones SPARQL defines);</li>
+ *   <li>a SHACL-SPARQL constraint component, i.e. any {@code sh:validator},
+ *       {@code sh:nodeValidator} or {@code sh:propertyValidator};</li>
+ *   <li>a query of a {@code sh:sparql} constraint or a {@code sh:SPARQLTarget} that calls a function
+ *       RDF4J does not know, one declared as {@code sh:SPARQLFunction} included, or that reads
+ *       {@code $shapesGraph};</li>
+ *   <li>such a query that does not parse or is no {@code SELECT}, whether or not a shape reaches
+ *       it;</li>
+ *   <li>a {@code sh:sparql} query on a property shape that uses the variable {@code PATH} in any
+ *       spelling but {@code $PATH} between two spaces, the only one RDF4J replaces by the path;
+ *       {@code ?PATH}, the same variable in SPARQL, would stay unbound and match any predicate;</li>
+ *   <li>a {@code sh:SPARQLTarget} query that does not project {@code ?this}, or binds it only in an
+ *       {@code OPTIONAL} or in one branch of a {@code UNION}, directly or as a copy of such a variable;
+ *       for a row without {@code ?this} RDF4J would report on nodes that are no target;</li>
+ *   <li>{@code sh:node} with a property shape, i.e. a shape that has a {@code sh:path}, as its value.
+ *       SHACL wants a node shape there, and RDF4J would ignore the path. To follow it, use
+ *       {@code sh:property};</li>
+ *   <li>{@code sh:or} and {@code sh:alternativePath} with an empty list, which RDF4J takes for
+ *       satisfied. An empty {@code sh:and}, {@code sh:in}, {@code sh:languageIn} or
+ *       {@code sh:ignoredProperties} is evaluated as SHACL says;</li>
+ *   <li>any {@code sh:entailment}: this adapter supports no entailment regime;</li>
+ *   <li>a {@code sh:target} not typed {@code sh:SPARQLTarget} — one of a custom
+ *       {@code sh:SPARQLTargetType}, a {@code sh:JSTarget}, a DASH target such as
+ *       {@code dash:AllSubjectsTarget};</li>
+ *   <li>any other {@code sh:} predicate RDF4J does not evaluate, such as {@code sh:js},
+ *       {@code sh:expression} and {@code sh:values}, a misspelled one, or one of a later SHACL
+ *       version;</li>
+ *   <li>a DASH constraint such as {@code dash:hasValueIn} or {@code dash:singleLine}, and RDF4J's own
+ *       {@code http://rdf4j.org/shacl-extensions#} predicates {@code targetShape},
+ *       {@code rdfsSubClassReasoning} and {@code includeInferredStatements}. RDF4J could evaluate
+ *       some of these, but another SHACL engine would not, and
+ *       {@link ValidationOptions} alone decides about reasoning; this adapter switches both
+ *       vocabularies off.</li>
  * </ul>
  *
- * <p>Dropping the whole vocabulary is deliberate for a backend-neutral port: a second SHACL
- * engine would not know these predicates, so honoring them here would make identical shapes
- * with identical {@link ValidationOptions} validate differently per backend — exactly the
- * leak the port exists to prevent.</p>
+ * <p>The check runs over the whole shapes graph, so a construct is rejected wherever it sits —
+ * nested in another shape, or in a statement no shape reaches. It is <em>used</em> where its term is
+ * the predicate of a statement or the type of a {@code sh:target}. A term that is a subject or an
+ * object is only mentioned, so the SHACL vocabulary itself may be merged into the shapes graph. The
+ * DASH vocabulary may not: it contains SPARQL validators and shapes with repetition paths.</p>
  *
- * <p>RDF4J's DASH data shapes are switched off for the same reason
- * ({@code setDashDataShapes(false)}): DASH targets such as {@code dash:AllSubjectsTarget}
- * select nothing, so a shape whose only target is one of them never fires — again a
- * silently conforming report, not an error. DASH's list-valued {@code dash:hasValueIn} is
- * still checked for well-formedness below, since that check runs over the whole shapes
- * graph.</p>
+ * <p>Accepted without taking part in the validation is what SHACL excludes from it: the
+ * non-validating properties ({@code sh:name}, {@code sh:description}, {@code sh:order},
+ * {@code sh:group}, {@code sh:defaultValue}), the terms of a validation report, and declarations
+ * nothing uses, such as a {@code sh:SPARQLFunction} or a target type. {@code sh:rule} belongs here
+ * too: only {@code sh:entailment sh:Rules} asks a validation to apply rules. So does
+ * {@code sh:resultAnnotation}, whose values {@link ShaclResult} has no place for.</p>
  *
- * <h2>Every result is reported</h2>
+ * <p>What this check cannot tell, and what else to know:</p>
+ *
+ * <ul>
+ *   <li>A predicate outside the {@code sh:} namespace has no meaning in SHACL. Apart from the DASH
+ *       constraints and RDF4J's extensions named above, such a predicate is taken for an
+ *       annotation, even if another vocabulary means it as a constraint.</li>
+ *   <li>SPARQL queries are evaluated as RDF4J does with {@code $this} and {@code $currentShape}
+ *       bound. The restrictions SHACL puts on them (no {@code MINUS}, no {@code VALUES}, subqueries
+ *       returning {@code $this}, no assignment to it) are not checked.</li>
+ *   <li><strong>A report can conform although the data does not, where two focus nodes share a value
+ *       node.</strong> RDF4J can lose the result for one of the two if a property shape checks its
+ *       value nodes by further property shapes, through {@code sh:property}, {@code sh:node},
+ *       {@code sh:and} or {@code sh:or}. Ordinary shapes do that. Example:
+ *       {@code sh:or ( [ sh:path ex:addr ; sh:property [ sh:path ex:city ; sh:minCount 1 ] ]
+ *       [ sh:path ex:mail ; sh:minCount 1 ] )}, and two persons share an address without a city. If
+ *       only the first has an e-mail address, the report conforms, although the second violates the
+ *       shape. The same can happen inside {@code sh:qualifiedValueShape}. Outside such constructs the
+ *       report usually still does not conform, but lacks the result for one of the focus nodes. Inside
+ *       {@code sh:not} the lost result can turn into a violation that is none. The defect depends on
+ *       the data and most such shapes graphs are evaluated correctly, so they are not rejected.</li>
+ *   <li>A {@code sh:SPARQLTarget} query that computes {@code ?this} is accepted, though the expression
+ *       can fail for a row, such as {@code BIND(IRI(?v) AS ?this)} for a value that makes no IRI, or
+ *       an aggregate like {@code MAX} over no match. For a row left without {@code ?this} that way,
+ *       RDF4J reports on nodes that are no target, or the validation ends in a
+ *       {@link ShaclValidationException}. Conversely, a {@code FILTER} is not taken into account: a
+ *       query that binds {@code ?this} in an {@code OPTIONAL} and then drops the other rows by
+ *       {@code FILTER(BOUND(?this))} is rejected, though valid. Bind {@code ?this} outside the
+ *       {@code OPTIONAL} instead.</li>
+ *   <li>{@code owl:imports} is not followed, as described under "Shapes-graph links". That includes
+ *       the prefixes of a query: only what the ontology named by {@code sh:prefixes} declares itself
+ *       with {@code sh:declare} counts. A prefix it merely imports is unknown, and the query is
+ *       rejected.</li>
+ *   <li>The query of a {@code sh:SPARQLTarget} cannot have a {@code PREFIX} of its own, since RDF4J
+ *       embeds it as a subquery; the validation then fails with RDF4J's message. Declare the prefix
+ *       with {@code sh:prefixes} and {@code sh:declare}. A {@code sh:sparql} query may have one.</li>
+ * </ul>
+ *
+ * <h2>Two details RDF4J reads differently from SHACL</h2>
+ *
+ * <p>A shape that is also a class targets the instances of that class. RDF4J sees this only if the
+ * shape is typed {@code rdfs:Class} and {@code sh:NodeShape} or {@code sh:PropertyShape} directly;
+ * this adapter follows {@code rdfs:subClassOf} in the shapes graph as well, as SHACL does, so a shape
+ * typed {@code owl:Class} fires if the shapes graph says that {@code owl:Class} is a subclass of
+ * {@code rdfs:Class}. And a {@code sh:sparql} constraint that is {@code sh:deactivated} is skipped,
+ * where RDF4J would still run it.</p>
+ *
+ * <h2>The number of results is not capped</h2>
  *
  * <p>RDF4J caps the validation results it reports, by default at 1000 per constraint. This
  * adapter lifts both the per-constraint and the total cap, so {@link ShaclReport#results()}
- * lists every result: a data graph with 1500 violations of one constraint yields 1500
- * results. The report grows with the number of violations; a caller validating large,
- * possibly very broken data holds all of them in memory at once.</p>
+ * lists every result RDF4J finds: a data graph with 1500 violations of one constraint yields 1500
+ * results. The ones it loses on a shared value node are described above. The report grows with the
+ * number of violations; a caller validating large, possibly very broken data holds all of them in
+ * memory at once.</p>
  *
  * <h2>Where RDFS axioms may live</h2>
  *
@@ -124,7 +201,7 @@ import io.kogn.rdf.terms.SimpleRdf;
  *
  * <p>Every value of a list-valued SHACL parameter ({@code sh:in}, {@code sh:languageIn},
  * {@code sh:and}, {@code sh:or}, {@code sh:xone}, {@code sh:ignoredProperties},
- * {@code sh:alternativePath}, DASH's {@code dash:hasValueIn}) and every sequence path must be
+ * {@code sh:alternativePath}) and every sequence path must be
  * a well-formed RDF list: each cell carries exactly one {@code rdf:first} and one
  * {@code rdf:rest}, and following {@code rdf:rest} reaches {@code rdf:nil} without visiting a
  * cell twice. A shapes graph that breaks this is rejected with a
@@ -135,48 +212,36 @@ import io.kogn.rdf.terms.SimpleRdf;
  * {@code _:p sh:inversePath _:p}, or a sequence path listing its own head. Such a shapes
  * graph is rejected the same way: RDF4J recurses into it until the stack overflows. An IRI
  * is always a predicate path, so {@code ex:p sh:inversePath ex:p} is no cycle and stays
- * allowed.</p>
+ * allowed. A node carrying several path operators at once is rejected too; RDF4J would evaluate
+ * only one of them.</p>
  *
- * <h2>SHACL Core and SHACL-SPARQL constructs RDF4J does not evaluate are rejected</h2>
+ * <h2>{@code SERVICE} is refused</h2>
  *
- * <p>RDF4J accepts some SHACL constructs without evaluating them: it switches off a property
- * shape whose path holds a repetition, has no validation plan for {@code sh:xone}, and never
- * runs a SHACL-SPARQL constraint component. In each case the report conforms for data the shapes
- * forbid — or, under {@code sh:not}, fails for data they allow. A shapes graph using any of the
- * following is therefore rejected with a {@link ShaclValidationException} before RDF4J sees
- * it:</p>
+ * <p>Validation opens no network connection. If a SPARQL query in the shapes graph — of a
+ * {@code sh:sparql} constraint or a {@code sh:SPARQLTarget} — holds a {@code SERVICE} call, the run
+ * ends with a {@link ShaclValidationException} naming the endpoint, or its variable, as soon as the
+ * query is to be evaluated. It does not matter where in the query the call sits, what the endpoint
+ * is, or whether the data would lead the evaluation to the call. That includes
+ * {@code SERVICE SILENT}: SPARQL would carry on as if the call had matched, and the report would
+ * rest on an answer nobody gave. The query of a constraint without a focus node is not evaluated,
+ * so it is not refused either. Nor is a call with an empty body ({@code SERVICE <e> {}}): RDF4J's
+ * parser drops it, so nothing is left to call or to refuse.</p>
  *
- * <ul>
- *   <li>a repetition path — {@code sh:zeroOrMorePath}, {@code sh:oneOrMorePath} or
- *       {@code sh:zeroOrOnePath} — at any depth of a path expression, also inside a sequence,
- *       an alternative or an inverse path;</li>
- *   <li>{@code sh:xone}, on a node or a property shape; it is not rewritten into
- *       {@code sh:or}, {@code sh:and} and {@code sh:not};</li>
- *   <li>a SHACL-SPARQL constraint component, i.e. any {@code sh:validator},
- *       {@code sh:nodeValidator} or {@code sh:propertyValidator}.</li>
- * </ul>
+ * <h2>Directional language strings are rejected</h2>
  *
- * <p>The check runs over the whole shapes graph, so the construct is rejected wherever it sits —
- * nested in {@code sh:or}, {@code sh:and}, {@code sh:not}, {@code sh:node} or
- * {@code sh:qualifiedValueShape}, or in a statement no shape reaches.
- * SPARQL-based constraints ({@code sh:sparql}) are evaluated and stay allowed, as do sequence,
- * alternative and inverse paths.</p>
+ * <p>The port's terms are RDF 1.1, so a literal with a base direction cannot appear in a report. If a
+ * SPARQL query in the shapes graph computes one ({@code STRLANGDIR}) as a focus node or a message,
+ * the run ends with a {@link ShaclValidationException} rather than a report on a different term.</p>
  *
- * <p>This list is complete for SHACL Core and the SHACL-SPARQL constraints, the scope of the
- * port's promise. Outside that scope RDF4J still accepts constructs without evaluating them, and
- * this adapter does not reject them; a shape relying on one can yield a <strong>silently
- * conforming report</strong>:</p>
+ * <h2>Long lists and deep nesting are limited by the stack</h2>
  *
- * <ul>
- *   <li>a SHACL Advanced Features target other than {@code sh:SPARQLTarget} — a value of
- *       {@code sh:target} typed with a custom {@code sh:SPARQLTargetType}, for instance, selects
- *       nothing;</li>
- *   <li>any {@code sh:} predicate RDF4J does not know, such as SHACL-JS ({@code sh:js},
- *       {@code sh:jsValidator}, ...) or the SHACL Advanced Features' {@code sh:expression} —
- *       RDF4J only logs a warning;</li>
- *   <li>DASH, constraints ({@code dash:hasValueIn}, ...) as well as targets, and RDF4J's own
- *       {@code rdf4j-ext:} vocabulary, both switched off as described above.</li>
- * </ul>
+ * <p>RDF4J recurses once or more per entry of an {@code sh:in} list and per level of a path
+ * expression, of nested shapes and of a nested expression in a SPARQL query. A shapes graph too
+ * long or too deep for the stack of the calling thread is rejected with a
+ * {@link ShaclValidationException} whose cause chain ends in the {@link StackOverflowError}. There
+ * is no fixed limit: it depends on the stack size of the thread ({@code -Xss}). As an order of
+ * magnitude, a 1 MB stack holds an {@code sh:in} list of a thousand entries and a nesting of a few
+ * hundred levels. A caller that needs more runs the validation on a thread with a larger stack.</p>
  *
  * <h2>Shapes-graph links are ignored</h2>
  *
@@ -186,13 +251,14 @@ import io.kogn.rdf.terms.SimpleRdf;
  * to another shapes graph and skip every shape in the graph it was handed, reporting any data
  * as conforming. This matters for {@code validate(g, g, options)}, where a data graph naming its
  * shapes graph by {@code sh:shapesGraph}, as SHACL suggests, is also the shapes graph. In the
- * data graph the triple stays untouched; it is plain data there.</p>
+ * data graph the triple stays untouched; it is plain data there. An {@code owl:imports} is not
+ * followed either: a caller whose shapes are spread over several graphs passes their union.</p>
  */
 public final class ShaclValidationRdf4j implements ShaclValidation {
 
-  /** SHACL (and DASH) parameters whose value RDF4J reads as an RDF list. */
+  /** SHACL parameters whose value RDF4J reads as an RDF list. */
   private static final List<IRI> LIST_PARAMETERS = List.of(SHACL.IN, SHACL.LANGUAGE_IN, SHACL.AND, SHACL.OR, SHACL.XONE,
-      SHACL.IGNORED_PROPERTIES, SHACL.ALTERNATIVE_PATH, DASH.hasValueIn);
+      SHACL.IGNORED_PROPERTIES, SHACL.ALTERNATIVE_PATH);
 
   /** Term factory for the port-side result terms. */
   private static final SimpleRdf TERMS = new SimpleRdf();
@@ -204,16 +270,12 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
   private static final List<IRI> PATH_OPERATORS = List.of(SHACL.INVERSE_PATH, SHACL.ZERO_OR_MORE_PATH,
       SHACL.ONE_OR_MORE_PATH, SHACL.ZERO_OR_ONE_PATH);
 
-  /**
-   * Predicates of the SHACL constructs RDF4J accepts without evaluating them: the repetition path
-   * operators, {@code sh:xone} and the validator properties of a SHACL-SPARQL constraint
-   * component.
-   */
-  private static final List<IRI> IGNORED_CONSTRUCTS = List.of(SHACL.ZERO_OR_MORE_PATH, SHACL.ONE_OR_MORE_PATH,
-      SHACL.ZERO_OR_ONE_PATH, SHACL.XONE, SHACL.VALIDATOR_PROP, SHACL.NODE_VALIDATOR, SHACL.PROPERTY_VALIDATOR);
+  /** A path node the well-formedness check is inside of, with the operands it has yet to enter. */
+  private record PathWalk(Resource node, Iterator<Value> operands) {
+  }
 
   /** Supplies a fresh, uninitialized sail for each input graph of one validation run. */
-  private final Supplier<Sail> sailFactory;
+  private final Supplier<MemoryStore> sailFactory;
 
   /** Creates a new RDF4J-backed SHACL validator. */
   public ShaclValidationRdf4j() {
@@ -224,7 +286,7 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
    * Creates a validator that loads the input graphs into sails from {@code sailFactory}, so a
    * test can reach the failure paths of loading and shutting down a sail.
    */
-  ShaclValidationRdf4j(Supplier<Sail> sailFactory) {
+  ShaclValidationRdf4j(Supplier<MemoryStore> sailFactory) {
     this.sailFactory = Objects.requireNonNull(sailFactory, "sailFactory must not be null");
   }
 
@@ -239,7 +301,12 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
     try {
       report = runValidation(data, shapes, options, sails);
     } catch (RuntimeException | Error e) {
-      shutDownAfterFailure(sails, e);
+      // A stack overflow can cut RDF4J off between acquiring and releasing a read lock of a
+      // MemoryStore, whose shutdown then spins forever. Such a sail holds nothing but heap, so it is
+      // left to the garbage collector.
+      if (!isStackOverflow(e)) {
+        shutDownAfterFailure(sails, e);
+      }
       throw e;
     }
     shutDown(sails);
@@ -248,33 +315,87 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
 
   /**
    * Runs one validation; every sail it creates is registered in {@code sails} before it is
-   * initialized, so the caller shuts each one down whether the run succeeds or fails.
+   * initialized, so the caller can shut each one down whether the run succeeds or fails.
    */
   private ShaclReport runValidation(ReadableGraph data, ReadableGraph shapes, ValidationOptions options,
       List<Sail> sails) {
+    RefusingServiceResolver services = new RefusingServiceResolver();
+    ShaclReport report;
     try {
-      Sail dataSail = toSail(toModel(data, "data"), sails);
-      Model shapesModel = toModel(shapes, "shapes");
+      Sail dataSail = toSail(toModel(data, "data"), services, sails);
+      Model shapesModel = asBackendReadsIt(toModel(shapes, "shapes"));
       requireWellFormedLists(shapesModel);
-      rejectIgnoredConstructs(shapesModel);
-      Sail shapesSail = toSail(withoutShapesGraphLinks(shapesModel), sails);
-      ValidationReport report = ShaclValidator.builder()
+      UnsupportedConstructs.reject(shapesModel);
+      Sail shapesSail = toSail(shapesModel, services, sails);
+      report = toShaclReport(runBackend(dataSail, shapesSail, options));
+    } catch (RuntimeException | Error e) {
+      if (isStackOverflow(e)) {
+        throw outOfStack(e);
+      }
+      if (e instanceof RuntimeException) {
+        rejectServiceCalls(services, e);
+      }
+      // ShaclUnsupportedException extends UnsupportedOperationException, not RDF4JException,
+      // so it needs its own alternative. RDF4J has only ever been observed handing it over
+      // wrapped in a ShaclShapeParsingException; the alternative is the defence against the
+      // unwrapped case rather than a path a test can reach.
+      if (e instanceof RDF4JException || e instanceof ShaclUnsupportedException) {
+        throw new ShaclValidationException("SHACL validation could not be completed: " + e.getMessage(), e);
+      }
+      throw e;
+    }
+    rejectServiceCalls(services, null);
+    return report;
+  }
+
+  /**
+   * Lets RDF4J validate and returns its report. The port keeps {@link NullPointerException} for a
+   * {@code null} argument, so one RDF4J runs into — on a target row without {@code ?this}, say — is
+   * translated here, where only RDF4J's code runs.
+   */
+  private static Model runBackend(Sail data, Sail shapes, ValidationOptions options) {
+    try {
+      return ShaclValidator.builder()
           .setRdfsSubClassReasoning(options.rdfsSubClassReasoning())
           .setEclipseRdf4jShaclExtensions(false)
           .setDashDataShapes(false)
           .setValidationResultsLimitPerConstraint(NO_LIMIT)
           .setValidationResultsLimitTotal(NO_LIMIT)
-          .withShapes(shapesSail)
+          .withShapes(shapes)
           .build()
-          .validate(dataSail);
-      return toShaclReport(report);
-    } catch (RDF4JException | ShaclUnsupportedException e) {
-      // ShaclUnsupportedException extends UnsupportedOperationException, not RDF4JException,
-      // so it needs its own alternative. RDF4J has only ever been observed handing it over
-      // wrapped in a ShaclShapeParsingException; the alternative is the defence against the
-      // unwrapped case rather than a path a test can reach.
+          .validate(data)
+          .asModel();
+    } catch (NullPointerException e) {
       throw new ShaclValidationException("SHACL validation could not be completed: " + e.getMessage(), e);
     }
+  }
+
+  /** Whether {@code failure} is a stack overflow or was caused by one; RDF4J and its caches wrap them. */
+  private static boolean isStackOverflow(Throwable failure) {
+    for (Throwable current = failure; current != null; current = current.getCause()) {
+      if (current instanceof StackOverflowError) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static ShaclValidationException outOfStack(Throwable overflow) {
+    return new ShaclValidationException(
+        "SHACL validation ran out of stack: a list in the shapes graph is too long, or "
+            + "its shapes, path expressions or SPARQL queries are nested too deep, for the stack size of this thread",
+        overflow);
+  }
+
+  /**
+   * Fails a run in which a {@code SERVICE} call was refused, whether the refusal ended it in
+   * {@code failure} or left a report that must not be handed out.
+   */
+  private static void rejectServiceCalls(RefusingServiceResolver services, Throwable failure) {
+    services.refusedEndpoint().ifPresent(endpoint -> {
+      throw new ShaclValidationException("a SPARQL query in the shapes graph calls SERVICE " + endpoint
+          + ", which is not available during SHACL validation", failure);
+    });
   }
 
   /**
@@ -346,27 +467,12 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
       for (Statement statement : shapes.filter(null, parameter, null)) {
         listElements(shapes, statement.getObject(), parameter);
         if (SHACL.ALTERNATIVE_PATH.equals(parameter)) {
-          requireWellFormedPath(shapes, statement.getSubject(), new HashSet<>(), checkedPaths);
+          requireWellFormedPath(shapes, statement.getSubject(), checkedPaths);
         }
       }
     }
     for (Value path : shapes.filter(null, SHACL.PATH, null).objects()) {
-      requireWellFormedPath(shapes, path, new HashSet<>(), checkedPaths);
-    }
-  }
-
-  /**
-   * Rejects a shapes graph that uses a construct RDF4J would silently ignore, as described on the
-   * class. Like the list check, it runs over the whole shapes graph, whether or not a shape reaches
-   * the statement.
-   */
-  private static void rejectIgnoredConstructs(Model shapes) {
-    for (IRI construct : IGNORED_CONSTRUCTS) {
-      Optional<Resource> user = shapes.filter(null, construct, null).subjects().stream().findFirst();
-      if (user.isPresent()) {
-        throw new ShaclValidationException("the shapes graph uses " + construct.stringValue() + " (on " + user.get()
-            + "), which the RDF4J backend does not evaluate; it would report conformance it never checked", null);
-      }
+      requireWellFormedPath(shapes, path, checkedPaths);
     }
   }
 
@@ -380,31 +486,60 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
    * rejected: {@code enclosing} holds the nodes the walk is currently inside of. A node
    * reached twice without being its own operand — the same path shared by two alternatives,
    * say — is no cycle; {@code checked} holds the nodes already walked in full, so such
-   * sharing is checked once.
+   * sharing is checked once. The walk keeps its own stack, so its depth is not limited by the
+   * thread's.
    */
-  private static void requireWellFormedPath(Model shapes, Value path, Set<Resource> enclosing, Set<Resource> checked) {
+  private static void requireWellFormedPath(Model shapes, Value path, Set<Resource> checked) {
+    Set<Resource> enclosing = new HashSet<>();
+    Deque<PathWalk> walks = new ArrayDeque<>();
+    enterPath(shapes, path, enclosing, checked).ifPresent(walks::push);
+    while (!walks.isEmpty()) {
+      PathWalk walk = walks.peek();
+      if (walk.operands().hasNext()) {
+        enterPath(shapes, walk.operands().next(), enclosing, checked).ifPresent(walks::push);
+      } else {
+        walks.pop();
+        enclosing.remove(walk.node());
+        checked.add(walk.node());
+      }
+    }
+  }
+
+  /** Starts the walk of {@code path}, or returns empty if it is no node to expand or already checked. */
+  private static Optional<PathWalk> enterPath(Model shapes, Value path, Set<Resource> enclosing,
+      Set<Resource> checked) {
     if (!(path instanceof BNode node) || checked.contains(node)) {
-      return;
+      return Optional.empty();
     }
     if (!enclosing.add(node)) {
       throw new ShaclValidationException(
           "the shapes graph holds a cyclic path expression: " + node + " is an operand of itself", null);
     }
-    if (shapes.contains(node, RDF.FIRST, null) || shapes.contains(node, RDF.REST, null)) {
-      listElements(shapes, node, SHACL.PATH)
-          .forEach(element -> requireWellFormedPath(shapes, element, enclosing, checked));
+    return Optional.of(new PathWalk(node, pathOperands(shapes, node).iterator()));
+  }
+
+  private static List<Value> pathOperands(Model shapes, BNode node) {
+    List<Value> operands = new ArrayList<>();
+    boolean sequence = shapes.contains(node, RDF.FIRST, null) || shapes.contains(node, RDF.REST, null);
+    long operators = shapes.filter(node, null, null).stream().filter(ShaclValidationRdf4j::isPathOperator).count();
+    if (operators + (sequence ? 1 : 0) > 1) {
+      throw new ShaclValidationException("the shapes graph holds a path expression with several path operators on one "
+          + "node, " + node + "; the RDF4J backend would evaluate only one of them", null);
+    }
+    if (sequence) {
+      operands.addAll(listElements(shapes, node, SHACL.PATH));
     }
     for (Value alternatives : shapes.filter(node, SHACL.ALTERNATIVE_PATH, null).objects()) {
-      listElements(shapes, alternatives, SHACL.ALTERNATIVE_PATH)
-          .forEach(element -> requireWellFormedPath(shapes, element, enclosing, checked));
+      operands.addAll(listElements(shapes, alternatives, SHACL.ALTERNATIVE_PATH));
     }
     for (IRI operator : PATH_OPERATORS) {
-      shapes.filter(node, operator, null)
-          .objects()
-          .forEach(operand -> requireWellFormedPath(shapes, operand, enclosing, checked));
+      operands.addAll(shapes.filter(node, operator, null).objects());
     }
-    enclosing.remove(node);
-    checked.add(node);
+    return operands;
+  }
+
+  private static boolean isPathOperator(Statement statement) {
+    return SHACL.ALTERNATIVE_PATH.equals(statement.getPredicate()) || PATH_OPERATORS.contains(statement.getPredicate());
   }
 
   private static List<Value> listElements(Model shapes, Value head, IRI parameter) {
@@ -437,25 +572,55 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
   }
 
   /**
-   * Drops the statements RDF4J reads as a redirection to other shapes graphs, as described on
-   * the class: every {@code sh:shapesGraph} triple and every {@code rdf:type} triple naming
-   * {@link RSX#DataAndShapesGraphLink}. The remaining {@code rdf4j-ext:} predicates of such a
-   * link are inert once its type is gone.
+   * Returns the shapes graph with the few statements changed RDF4J reads differently from SHACL, as
+   * described on the class: the links to other shapes graphs and the deactivated
+   * {@code sh:sparql} constraints are dropped, and a shape that is a class names itself as its
+   * {@code sh:targetClass}. The remaining {@code rdf4j-ext:} predicates of a graph link carry no
+   * meaning once its type is gone.
    */
-  private static Model withoutShapesGraphLinks(Model shapes) {
-    if (!shapes.contains(null, SHACL.SHAPES_GRAPH, null)
-        && !shapes.contains(null, RDF.TYPE, RSX.DataAndShapesGraphLink)) {
-      return shapes;
+  private static Model asBackendReadsIt(Model shapes) {
+    Model result = new LinkedHashModel(shapes);
+    result.remove(null, SHACL.SHAPES_GRAPH, null);
+    result.remove(null, RDF.TYPE, RSX.DataAndShapesGraphLink);
+    for (Statement statement : shapes.filter(null, SHACL.SPARQL, null)) {
+      if (statement.getObject() instanceof Resource constraint && shapes.filter(constraint, SHACL.DEACTIVATED, null)
+          .objects()
+          .stream()
+          .anyMatch(UnsupportedConstructs::isTrue)) {
+        result.remove(statement.getSubject(), SHACL.SPARQL, constraint);
+      }
     }
-    Model copy = new LinkedHashModel(shapes);
-    copy.remove(null, SHACL.SHAPES_GRAPH, null);
-    copy.remove(null, RDF.TYPE, RSX.DataAndShapesGraphLink);
-    return copy;
+    Set<Resource> shapesByType = instances(shapes, SHACL.NODE_SHAPE);
+    shapesByType.addAll(instances(shapes, SHACL.PROPERTY_SHAPE));
+    for (Resource shapeClass : instances(shapes, RDFS.CLASS)) {
+      if (shapeClass instanceof IRI && shapesByType.contains(shapeClass)) {
+        result.add(shapeClass, SHACL.TARGET_CLASS, shapeClass);
+      }
+    }
+    return result;
   }
 
-  private Sail toSail(Model model, List<Sail> sails) {
-    Sail sail = sailFactory.get();
+  /** The SHACL instances of {@code type}: the nodes typed with it or with a subclass, at any depth. */
+  private static Set<Resource> instances(Model shapes, IRI type) {
+    Set<Resource> instances = new HashSet<>();
+    Set<Resource> classes = new HashSet<>(Set.of(type));
+    Deque<Resource> pending = new ArrayDeque<>(classes);
+    while (!pending.isEmpty()) {
+      Resource current = pending.pop();
+      instances.addAll(shapes.filter(null, RDF.TYPE, current).subjects());
+      for (Resource subclass : shapes.filter(null, RDFS.SUBCLASSOF, current).subjects()) {
+        if (classes.add(subclass)) {
+          pending.push(subclass);
+        }
+      }
+    }
+    return instances;
+  }
+
+  private Sail toSail(Model model, RefusingServiceResolver services, List<Sail> sails) {
+    MemoryStore sail = sailFactory.get();
     sails.add(sail);
+    sail.setEvaluationStrategyFactory(new ServiceRefusingStrategyFactory(services));
     sail.init();
     try (SailConnection connection = sail.getConnection()) {
       connection.begin();
@@ -467,8 +632,7 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
     return sail;
   }
 
-  private static ShaclReport toShaclReport(ValidationReport report) {
-    Model model = report.asModel();
+  private static ShaclReport toShaclReport(Model model) {
     List<ShaclResult> results = model.filter(null, RDF.TYPE, SHACL.VALIDATION_RESULT)
         .subjects()
         .stream()
@@ -502,10 +666,22 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
     if (value instanceof BNode bnode) {
       return TERMS.createBlankNode(bnode.getID());
     }
-    Literal literal = (Literal) value;
+    Literal literal = requireNoDirection((Literal) value);
     return literal.getLanguage()
         .map(tag -> TERMS.createLiteral(literal.getLabel(), tag))
         .orElseGet(() -> TERMS.createLiteral(literal.getLabel(), TERMS.createIRI(literal.getDatatype().stringValue())));
+  }
+
+  /**
+   * Returns {@code literal}, or rejects it if it carries a base direction, which the port's terms
+   * cannot express. No input graph holds one, but a query in the shapes graph can compute one.
+   */
+  private static Literal requireNoDirection(Literal literal) {
+    if (literal.getBaseDirection() != Literal.BaseDirection.NONE) {
+      throw new ShaclValidationException("a SPARQL query in the shapes graph computed " + literal
+          + ", an RDF 1.2 directional language string the port data model does not support", null);
+    }
+    return literal;
   }
 
   /**
@@ -592,7 +768,8 @@ public final class ShaclValidationRdf4j implements ShaclValidation {
    * backend that behaves differently, at no cost.</p>
    */
   private static ShaclMessage toShaclMessage(Value message) {
-    if (message instanceof Literal literal) {
+    if (message instanceof Literal messageLiteral) {
+      Literal literal = requireNoDirection(messageLiteral);
       String language = literal.getLanguage().filter(tag -> !tag.isBlank()).orElse(null);
       return new ShaclMessage(literal.getLabel(), language);
     }

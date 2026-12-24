@@ -18,8 +18,10 @@ package io.kogn.rdf.terms;
  * {@link #getSubject()}, {@link #getPredicate()} and {@link #getObject()} are each
  * equal to this triple's corresponding component (using the term equality defined by
  * {@link IRI}, {@link Literal} and {@link BlankNode}). {@link Object#hashCode()}
- * <strong>must</strong> be derived from those three components, e.g.
- * {@code java.util.Objects.hash(getSubject(), getPredicate(), getObject())}.</p>
+ * <strong>must</strong> equal
+ * {@code java.util.Objects.hash(getSubject(), getPredicate(), getObject())}. The formula is
+ * fixed, not only the components: a hash-based {@link Graph} finds a triple of another
+ * implementation only if both compute the hash code the same way.</p>
  *
  * <p>Because blank-node references are only graph-local (see {@link BlankNode}), triples
  * containing blank nodes are only meaningfully comparable within the same graph.</p>

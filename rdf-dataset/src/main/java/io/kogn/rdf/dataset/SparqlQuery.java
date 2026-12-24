@@ -39,10 +39,27 @@ import io.kogn.rdf.terms.ReadableGraph;
  * reported as {@link MalformedSparqlException} or {@link SparqlEvaluationException}, which
  * describe the query and the store, not a defect of the call.</p>
  *
+ * <p>A valid query of another form than the operation runs — an {@code ASK} handed to
+ * {@link #select}, say — is a defect of the call as well and an {@link IllegalArgumentException},
+ * raised before anything is evaluated, provided the backend parses the query on this side. A
+ * backend that only passes the string on to a remote endpoint learns of a wrong form, as of a
+ * syntax error, from the endpoint's answer, and may report either as a
+ * {@link SparqlEvaluationException}; its implementation says so. An update handed to a query
+ * operation is no query at all and a {@link MalformedSparqlException}. {@code DESCRIBE} is not
+ * supported; {@link #select} and {@link #ask} reject it as another form, while a backend that
+ * treats it as a query for a graph may evaluate one handed to {@link #construct}.</p>
+ *
+ * <p>A store that cannot be opened for the call — shut down, locked, on a broken medium — is a
+ * {@link DatasetStorageException}, as on every other port of this package: no query has run. A
+ * failure after that, while the query is evaluated or its result read, is a
+ * {@link SparqlEvaluationException}, a storage failure included.</p>
+ *
  * <p><strong>Content outside the RDF 1.1 data model.</strong> A store can hold an RDF 1.2
- * triple term (see {@link io.kogn.rdf.terms}; a SPARQL update stores one unchecked).
- * {@link #select} and {@link #construct} fail with an {@link IllegalStateException} if a result
- * holds one; {@link #ask} returns only a boolean and is unaffected.</p>
+ * triple term or directional language string (see {@link io.kogn.rdf.terms}; a SPARQL update
+ * can store either unless the store refuses it, see {@link SparqlUpdate}), and a query can
+ * compute one. {@link #select} and {@link #construct}
+ * fail with an {@link IllegalStateException} if a result holds one, rather than hand out a
+ * literal without its direction; {@link #ask} returns only a boolean and is unaffected.</p>
  */
 public interface SparqlQuery {
 
@@ -57,10 +74,13 @@ public interface SparqlQuery {
    * @param sparql the SPARQL SELECT query string; must not be {@code null}, empty or blank
    * @return a stream of binding sets; never {@code null}
    * @throws NullPointerException if {@code sparql} is {@code null}
-   * @throws IllegalArgumentException if {@code sparql} is empty or blank
+   * @throws IllegalArgumentException if {@code sparql} is empty or blank, or is a valid query but
+   *     not a {@code SELECT}
    * @throws MalformedSparqlException if the SPARQL string is syntactically invalid
    * @throws SparqlEvaluationException if the SPARQL string is well-formed but the backend fails
    *     while evaluating it
+   * @throws DatasetStorageException if the store cannot be opened, or cannot be closed after the
+   *     query succeeded
    */
   Stream<BindingSet> select(String sparql);
 
@@ -80,10 +100,14 @@ public interface SparqlQuery {
    * @return a stream of binding sets; never {@code null}
    * @throws NullPointerException if {@code sparql} or {@code bindings} is {@code null}, or
    *     {@code bindings} holds a {@code null} name or value
-   * @throws IllegalArgumentException if {@code sparql} is empty or blank
+   * @throws IllegalArgumentException if {@code sparql} is empty or blank, or is a valid query but
+   *     not a {@code SELECT}, or the backend rejects a term of {@code bindings} (see
+   *     {@link GraphStore})
    * @throws MalformedSparqlException if the SPARQL string is syntactically invalid
    * @throws SparqlEvaluationException if the SPARQL string is well-formed but the backend fails
    *     while evaluating it
+   * @throws DatasetStorageException if the store cannot be opened, or cannot be closed after the
+   *     query succeeded
    */
   Stream<BindingSet> select(String sparql, Map<String, RDFTerm> bindings);
 
@@ -96,10 +120,13 @@ public interface SparqlQuery {
    * @param sparql the SPARQL CONSTRUCT query string; must not be {@code null}, empty or blank
    * @return the constructed graph; never {@code null}
    * @throws NullPointerException if {@code sparql} is {@code null}
-   * @throws IllegalArgumentException if {@code sparql} is empty or blank
+   * @throws IllegalArgumentException if {@code sparql} is empty or blank, or is a valid query but
+   *     not a {@code CONSTRUCT}
    * @throws MalformedSparqlException if the SPARQL string is syntactically invalid
    * @throws SparqlEvaluationException if the SPARQL string is well-formed but the backend fails
    *     while evaluating it
+   * @throws DatasetStorageException if the store cannot be opened, or cannot be closed after the
+   *     query succeeded
    */
   ReadableGraph construct(String sparql);
 
@@ -119,10 +146,14 @@ public interface SparqlQuery {
    * @return the constructed graph; never {@code null}
    * @throws NullPointerException if {@code sparql} or {@code bindings} is {@code null}, or
    *     {@code bindings} holds a {@code null} name or value
-   * @throws IllegalArgumentException if {@code sparql} is empty or blank
+   * @throws IllegalArgumentException if {@code sparql} is empty or blank, or is a valid query but
+   *     not a {@code CONSTRUCT}, or the backend rejects a term of {@code bindings} (see
+   *     {@link GraphStore})
    * @throws MalformedSparqlException if the SPARQL string is syntactically invalid
    * @throws SparqlEvaluationException if the SPARQL string is well-formed but the backend fails
    *     while evaluating it
+   * @throws DatasetStorageException if the store cannot be opened, or cannot be closed after the
+   *     query succeeded
    */
   ReadableGraph construct(String sparql, Map<String, RDFTerm> bindings);
 
@@ -135,10 +166,13 @@ public interface SparqlQuery {
    * @param sparql the SPARQL ASK query string; must not be {@code null}, empty or blank
    * @return {@code true} if the pattern has at least one match
    * @throws NullPointerException if {@code sparql} is {@code null}
-   * @throws IllegalArgumentException if {@code sparql} is empty or blank
+   * @throws IllegalArgumentException if {@code sparql} is empty or blank, or is a valid query but
+   *     not an {@code ASK}
    * @throws MalformedSparqlException if the SPARQL string is syntactically invalid
    * @throws SparqlEvaluationException if the SPARQL string is well-formed but the backend fails
    *     while evaluating it
+   * @throws DatasetStorageException if the store cannot be opened, or cannot be closed after the
+   *     query succeeded
    */
   boolean ask(String sparql);
 
@@ -158,10 +192,14 @@ public interface SparqlQuery {
    * @return {@code true} if the pattern has at least one match
    * @throws NullPointerException if {@code sparql} or {@code bindings} is {@code null}, or
    *     {@code bindings} holds a {@code null} name or value
-   * @throws IllegalArgumentException if {@code sparql} is empty or blank
+   * @throws IllegalArgumentException if {@code sparql} is empty or blank, or is a valid query but
+   *     not an {@code ASK}, or the backend rejects a term of {@code bindings} (see
+   *     {@link GraphStore})
    * @throws MalformedSparqlException if the SPARQL string is syntactically invalid
    * @throws SparqlEvaluationException if the SPARQL string is well-formed but the backend fails
    *     while evaluating it
+   * @throws DatasetStorageException if the store cannot be opened, or cannot be closed after the
+   *     query succeeded
    */
   boolean ask(String sparql, Map<String, RDFTerm> bindings);
 }

@@ -44,10 +44,11 @@ public class SparqlUpdateRdf4j implements SparqlUpdate {
   @Override
   public void update(final String sparql, final Map<String, RDFTerm> bindings) {
     SparqlErrors.requireArguments(sparql, bindings);
-    try (RepositoryConnection conn = SparqlErrors.translating(() -> Connections.open(repository))) {
+    Connections.using(repository, conn -> {
       final Update operation = SparqlErrors
           .bound(SparqlErrors.translating(() -> conn.prepareUpdate(QueryLanguage.SPARQL, sparql)), bindings);
       SparqlErrors.executing(operation::execute);
-    }
+      return null;
+    });
   }
 }

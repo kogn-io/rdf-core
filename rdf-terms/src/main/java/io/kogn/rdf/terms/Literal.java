@@ -30,8 +30,12 @@ import java.util.Optional;
  *       (RDF 1.1 Concepts: the value space of language tags is lower case).</li>
  * </ul>
  *
- * <p>{@link Object#hashCode()} <strong>must</strong> be derived from the same three
- * components so that equal literals share a hash code.</p>
+ * <p>{@link Object#hashCode()} <strong>must</strong> equal
+ * {@code java.util.Objects.hash(getLexicalForm(), getDatatype(), getLanguageTag())}, with the
+ * language tag as the {@link java.util.Optional} in lower case that {@link #getLanguageTag()}
+ * returns. The formula is fixed, not only the components: equal literals of different
+ * implementations share a hash code only if both compute it the same way, and a hash-based
+ * {@link Graph} finds a triple only then.</p>
  */
 public interface Literal extends RDFTerm {
 

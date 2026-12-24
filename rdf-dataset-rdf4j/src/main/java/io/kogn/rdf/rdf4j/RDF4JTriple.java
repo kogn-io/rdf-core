@@ -17,10 +17,11 @@ import io.kogn.rdf.terms.Triple;
 /**
  * RDF4J-based implementation of Triple.
  *
- * <p>The port data model has no RDF 1.2 triple terms ({@code <<( s p o )>>}). A store can still
- * hold one, because a SPARQL update accepts it; wrapping a statement whose object is a triple term
- * is rejected on creation with an {@link IllegalStateException}, so the failure shows up when the
- * triples are read, not on first access to the object.</p>
+ * <p>The port data model has no RDF 1.2 triple terms ({@code <<( s p o )>>}) and no directional
+ * language strings ({@code "x"@en--ltr}). A store can still hold them, because a SPARQL update
+ * accepts them; wrapping a statement whose object is one of them is rejected on creation with an
+ * {@link IllegalStateException}, so the failure shows up when the triples are read, not on first
+ * access to the object.</p>
  */
 public final class RDF4JTriple implements Triple {
 
@@ -34,11 +35,11 @@ public final class RDF4JTriple implements Triple {
    * @param subject the RDF4J subject (IRI or blank node)
    * @param predicate the RDF4J predicate IRI
    * @param object the RDF4J object value
-   * @throws IllegalStateException if {@code object} is an RDF 1.2 triple term, which the port data
-   *     model cannot represent
+   * @throws IllegalStateException if {@code object} is an RDF 1.2 triple term or directional language
+   *     string, which the port data model cannot represent
    */
   RDF4JTriple(Resource subject, org.eclipse.rdf4j.model.IRI predicate, Value object) {
-    RDF4JConverters.requireNoTripleTerm(object, "object of " + predicate);
+    RDF4JConverters.requireRDF11Term(object, "object of " + predicate);
     this.subject = subject;
     this.predicate = predicate;
     this.object = object;

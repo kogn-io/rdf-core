@@ -57,7 +57,8 @@ import io.kogn.rdf.terms.ReadableGraph;
  * records it as a cleared context and counts every pattern observed in that context as
  * changed, so the match conflicts even if the clear removed no triple matching it. A
  * {@code MemoryStore} lets such a match commit. Inferred statements are excluded, and an RDF 1.2
- * triple term in the result is rejected like in {@link #snapshot}.</p>
+ * triple term or directional language string in the result is rejected like in
+ * {@link #snapshot}.</p>
  *
  * <p>{@link #add} and {@link #remove} compute their delta per triple, via
  * {@link RepositoryConnection#hasStatement} before mutating each one, instead of sampling
@@ -87,8 +88,9 @@ import io.kogn.rdf.terms.ReadableGraph;
  * <p>Every operation converts its terms to RDF4J values before it writes anything, and
  * {@link #add}/{@link #remove} convert the whole graph before the first triple. RDF4J validates
  * terms that {@code rdf-terms} lets through: an IRI it cannot parse (a space, one of
- * {@code <>"{}|^`}, a second {@code #}), an invalid language tag, and a literal whose lexical
- * form is not valid for its datatype. The last is a limit of this backend: an ill-typed literal
+ * {@code <>"{}|^`}, a second {@code #}), an invalid language tag, an invalid blank node
+ * identifier such as {@code "a b"}, and a literal whose lexical form is not valid for its
+ * datatype. The last is a limit of this backend: an ill-typed literal
  * such as {@code "abc"^^xsd:integer} is legal RDF 1.1 and a valid term of the data model, but
  * cannot be stored here. A rejected term surfaces as the {@link IllegalArgumentException} of the
  * conversion, outside the error translation, before anything of the call is written.</p>
@@ -166,10 +168,12 @@ class DatasetTxRdf4j implements DatasetTx {
   /**
    * {@inheritDoc}
    *
-   * <p>Rejects an RDF 1.2 triple term in the graph with an {@link IllegalStateException}: a SPARQL
-   * update can store one, the port data model cannot represent it.</p>
+   * <p>Rejects an RDF 1.2 triple term or directional language string in the graph with an
+   * {@link IllegalStateException}: a SPARQL update can store either, the port data model can
+   * represent neither.</p>
    *
-   * @throws IllegalStateException if the graph holds an RDF 1.2 triple term
+   * @throws IllegalStateException if the graph holds an RDF 1.2 triple term or directional
+   *     language string
    */
   @Override
   public ReadableGraph snapshot(final IRI namedGraph) {
@@ -181,7 +185,7 @@ class DatasetTxRdf4j implements DatasetTx {
       }
     });
     final Model model = new LinkedHashModel(statements);
-    RDF4JConverters.requireNoTripleTerms(model);
+    RDF4JConverters.requireRDF11Terms(model);
     return RDF4JValues.toGraph(model);
   }
 
@@ -221,8 +225,7 @@ class DatasetTxRdf4j implements DatasetTx {
   public Stream<BindingSet> select(final String sparql, final Map<String, RDFTerm> bindings) {
     requireActive();
     SparqlErrors.requireArguments(sparql, bindings);
-    final TupleQuery query = SparqlErrors
-        .bound(SparqlErrors.translating(() -> connection.prepareTupleQuery(QueryLanguage.SPARQL, sparql)), bindings);
+    final TupleQuery query = SparqlErrors.bound(SparqlErrors.preparedSelect(connection, sparql), bindings);
     final List<org.eclipse.rdf4j.query.BindingSet> rows = SparqlErrors
         .translating(() -> QueryResults.asList(query.evaluate()));
     return rows.stream().<BindingSet>map(RDF4JBindingSet::new).toList().stream();
@@ -245,10 +248,12 @@ class DatasetTxRdf4j implements DatasetTx {
   /**
    * {@inheritDoc}
    *
-   * <p>Rejects an RDF 1.2 triple term in the result with an {@link IllegalStateException}: a SPARQL
-   * update can store one, the port data model cannot represent it.</p>
+   * <p>Rejects an RDF 1.2 triple term or directional language string in the result with an
+   * {@link IllegalStateException}: a SPARQL update can store either, the port data model can
+   * represent neither.</p>
    *
-   * @throws IllegalStateException if a matching triple holds an RDF 1.2 triple term
+   * @throws IllegalStateException if a matching triple holds an RDF 1.2 triple term or directional
+   *     language string
    */
   @Override
   public ReadableGraph match(final IRI namedGraph, final BlankNodeOrIRI subject, final IRI predicate,
@@ -267,7 +272,7 @@ class DatasetTxRdf4j implements DatasetTx {
       }
     });
     final Model model = new LinkedHashModel(statements);
-    RDF4JConverters.requireNoTripleTerms(model);
+    RDF4JConverters.requireRDF11Terms(model);
     return RDF4JValues.toGraph(model);
   }
 
@@ -280,8 +285,7 @@ class DatasetTxRdf4j implements DatasetTx {
   public boolean ask(final String sparql, final Map<String, RDFTerm> bindings) {
     requireActive();
     SparqlErrors.requireArguments(sparql, bindings);
-    final BooleanQuery query = SparqlErrors
-        .bound(SparqlErrors.translating(() -> connection.prepareBooleanQuery(QueryLanguage.SPARQL, sparql)), bindings);
+    final BooleanQuery query = SparqlErrors.bound(SparqlErrors.preparedAsk(connection, sparql), bindings);
     return SparqlErrors.translating(query::evaluate);
   }
 
@@ -293,19 +297,20 @@ class DatasetTxRdf4j implements DatasetTx {
   /**
    * {@inheritDoc}
    *
-   * <p>Rejects an RDF 1.2 triple term in the result with an {@link IllegalStateException}: a SPARQL
-   * update can store one, the port data model cannot represent it.</p>
+   * <p>Rejects an RDF 1.2 triple term or directional language string in the result with an
+   * {@link IllegalStateException}: a SPARQL update can store either, the port data model can
+   * represent neither.</p>
    *
-   * @throws IllegalStateException if the result holds an RDF 1.2 triple term
+   * @throws IllegalStateException if the result holds an RDF 1.2 triple term or directional
+   *     language string
    */
   @Override
   public ReadableGraph construct(final String sparql, final Map<String, RDFTerm> bindings) {
     requireActive();
     SparqlErrors.requireArguments(sparql, bindings);
-    final GraphQuery query = SparqlErrors
-        .bound(SparqlErrors.translating(() -> connection.prepareGraphQuery(QueryLanguage.SPARQL, sparql)), bindings);
+    final GraphQuery query = SparqlErrors.bound(SparqlErrors.preparedConstruct(connection, sparql), bindings);
     final Model model = SparqlErrors.translating(() -> QueryResults.asModel(query.evaluate()));
-    RDF4JConverters.requireNoTripleTerms(model);
+    RDF4JConverters.requireRDF11Terms(model);
     return RDF4JValues.toGraph(model);
   }
 }

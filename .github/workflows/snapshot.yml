@@ -22,7 +22,23 @@ on:
   pull_request:
     branches:
       - main
+  # Manual run, also for the case below: the remote snapshot metadata is broken.
   workflow_dispatch:
+    inputs:
+      lax-checksums:
+        description: 'Repair broken snapshot metadata: only warn on a checksum mismatch, for every download of this run'
+        type: boolean
+        default: false
+
+# One deploy at a time. Two deploys of main that overlap can leave a module's
+# maven-metadata.xml and its checksum in the snapshot repository from different
+# runs, and every later deploy then fails on the mismatch. A waiting run is
+# replaced by a newer one; a running deploy is never cancelled.
+# That holds for a waiting manual repair too: start it when nothing else is
+# about to be pushed, and check its result.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Least privilege, pinned rather than inherited: the job only reads the code —
 # the Central credentials come from secrets, not from GITHUB_TOKEN.
@@ -49,8 +65,9 @@ jobs:
       # their own main (workflow copy, no secrets) skip this and just build.
       - name: Build, test and deploy snapshot (main → Central)
         if: github.ref_name == 'main' && github.repository == 'kogn-io/rdf-core'
-        run: ./mvnw -B --no-transfer-progress -T 2C deploy
+        run: ./mvnw -B --no-transfer-progress -T 2C $LAX deploy
         env:
+          LAX: ${{ inputs.lax-checksums && '--lax-checksums' || '' }}
           CENTRAL_TOKEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
           CENTRAL_TOKEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
 

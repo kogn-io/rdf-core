@@ -8,8 +8,10 @@ import java.util.Objects;
 
 import org.eclipse.rdf4j.model.Statement;
 import org.eclipse.rdf4j.model.Value;
+import org.eclipse.rdf4j.model.ValueFactory;
 import org.eclipse.rdf4j.model.impl.SimpleValueFactory;
 import org.eclipse.rdf4j.model.util.Values;
+import org.eclipse.rdf4j.model.vocabulary.RDF;
 
 import io.kogn.rdf.terms.BlankNode;
 import io.kogn.rdf.terms.BlankNodeOrIRI;
@@ -77,53 +79,87 @@ public final class RDF4JConverters {
    * @throws NullPointerException if {@code term} is {@code null} — checked explicitly so the
    *     failure names the violated precondition, rather than surfacing as a bare NPE out of
    *     {@code term.getClass()} on the unreachable fallback below
+   * @throws IllegalArgumentException if RDF4J rejects the term, or a foreign literal carries the
+   *     datatype {@code rdf:dirLangString}, with or without a language tag: its direction is not
+   *     part of the term interface and would be lost
    */
   public static Value toRDF4JValue(RDFTerm term) {
+    return toRDF4JValue(term, Values.getValueFactory());
+  }
+
+  /**
+   * As {@link #toRDF4JValue(RDFTerm)}, with the checks of the given factory instead of RDF4J's
+   * validating one. An empty blank node identifier is rejected whatever the factory accepts.
+   *
+   * @param term the term to convert; must not be {@code null}
+   * @param values the factory that creates the value, and by that decides how strict the conversion is
+   * @return RDF4J Value, an IRI for an IRI and a resource for a blank node or IRI
+   */
+  public static Value toRDF4JValue(RDFTerm term, ValueFactory values) {
     Objects.requireNonNull(term, "term must not be null");
-    if (term instanceof IRI) {
-      return Values.iri(((IRI) term).getIRIString());
+    if (term instanceof IRI iri) {
+      return Values.iri(values, iri.getIRIString());
     }
-    if (term instanceof Literal) {
-      Literal lit = (Literal) term;
+    if (term instanceof Literal lit) {
+      rejectDirLangString(lit);
       if (lit.getLanguageTag().isPresent()) {
-        return Values.literal(lit.getLexicalForm(), lit.getLanguageTag().get());
+        return Values.literal(values, lit.getLexicalForm(), lit.getLanguageTag().get());
       }
       if (lit.getDatatype() != null) {
-        org.eclipse.rdf4j.model.IRI datatype = toRDF4JIRI(lit.getDatatype());
-        return Values.literal(lit.getLexicalForm(), datatype);
+        return Values.literal(values, lit.getLexicalForm(), Values.iri(values, lit.getDatatype().getIRIString()));
       }
-      return Values.literal(lit.getLexicalForm());
+      return Values.literal(values, lit.getLexicalForm());
     }
-    if (term instanceof BlankNode) {
-      return Values.bnode(((BlankNode) term).uniqueReference());
+    if (term instanceof BlankNode blankNode) {
+      if ("".equals(blankNode.uniqueReference())) {
+        throw new IllegalArgumentException("BlankNode identifier must not be empty");
+      }
+      return Values.bnode(values, blankNode.uniqueReference());
     }
     throw new IllegalArgumentException("Unsupported RDFTerm type: " + term.getClass());
   }
 
-  /**
-   * Rejects an RDF 1.2 triple term, which the port data model cannot represent but a SPARQL update
-   * can store.
-   *
-   * @param value the RDF4J value read from the store; may be {@code null}
-   * @param position where the value was found, for the message (e.g. {@code "object of <p>"})
-   * @throws IllegalStateException if {@code value} is a triple term
-   */
-  public static void requireNoTripleTerm(Value value, String position) {
-    if (value instanceof org.eclipse.rdf4j.model.TripleTerm) {
-      throw new IllegalStateException("RDF 1.2 triple term is not supported by the port data model (" + position + ")");
+  private static void rejectDirLangString(Literal literal) {
+    if (literal.getDatatype() != null && RDF.DIRLANGSTRING.stringValue().equals(literal.getDatatype().getIRIString())) {
+      throw new IllegalArgumentException(
+          "RDF 1.2 directional language string is not supported by the port data model (" + RDF.DIRLANGSTRING + ")");
     }
   }
 
   /**
-   * Rejects every statement whose object is an RDF 1.2 triple term, see
-   * {@link #requireNoTripleTerm(Value, String)}.
+   * Rejects an RDF 1.2 term — a triple term or a directional language string — which the port data
+   * model cannot represent but an RDF4J store accepts.
+   *
+   * @param value the RDF4J value read from the store, or about to be added to it; may be {@code null}
+   * @param position where the value was found, for the message (e.g. {@code "object of <p>"})
+   * @throws IllegalStateException if {@code value} is a triple term or a literal with a base
+   *     direction
+   */
+  public static void requireRDF11Term(Value value, String position) {
+    if (value instanceof org.eclipse.rdf4j.model.TripleTerm) {
+      throw unsupported("triple term", position);
+    }
+    if (value instanceof org.eclipse.rdf4j.model.Literal literal
+        && literal.getBaseDirection() != org.eclipse.rdf4j.model.Literal.BaseDirection.NONE) {
+      throw unsupported("directional language string", position);
+    }
+  }
+
+  private static IllegalStateException unsupported(String kind, String position) {
+    return new IllegalStateException("RDF 1.2 " + kind + " is not supported by the port data model (" + position + ")");
+  }
+
+  /**
+   * Rejects every statement whose object is an RDF 1.2 term, see
+   * {@link #requireRDF11Term(Value, String)}.
    *
    * @param statements the statements read from the store
-   * @throws IllegalStateException if one of them has a triple term as object
+   * @throws IllegalStateException if one of them has a triple term or a directional language string
+   *     as object
    */
-  public static void requireNoTripleTerms(Iterable<org.eclipse.rdf4j.model.Statement> statements) {
+  public static void requireRDF11Terms(Iterable<org.eclipse.rdf4j.model.Statement> statements) {
     for (final org.eclipse.rdf4j.model.Statement statement : statements) {
-      requireNoTripleTerm(statement.getObject(), "object of " + statement.getPredicate());
+      requireRDF11Term(statement.getObject(), "object of " + statement.getPredicate());
     }
   }
 

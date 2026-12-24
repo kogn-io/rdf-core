@@ -9,6 +9,7 @@ import java.util.Objects;
 import org.eclipse.rdf4j.model.BNode;
 import org.eclipse.rdf4j.model.Model;
 import org.eclipse.rdf4j.model.Resource;
+import org.eclipse.rdf4j.model.Value;
 import org.eclipse.rdf4j.model.ValueFactory;
 import org.eclipse.rdf4j.model.impl.LinkedHashModel;
 import org.eclipse.rdf4j.model.impl.SimpleValueFactory;
@@ -26,52 +27,61 @@ import io.kogn.rdf.terms.Triple;
 
 /**
  * RDF4J-based implementation of the RDF factory.
+ *
+ * <p>It checks what the {@link RDF} contract names and no more. RDF4J's further checks (an IRI it
+ * cannot parse, an ill-typed literal, an invalid language tag, an invalid blank node identifier) apply
+ * when a term is added to a graph of {@link #createGraph()} or handed to a store.</p>
  */
 public final class RDF4JFactory implements RDF {
 
-  private final ValueFactory valueFactory;
+  /** Checks nothing beyond the {@link RDF} contract, unlike the factory behind RDF4J's {@code Values}. */
+  private static final ValueFactory VALUES = SimpleValueFactory.getInstance();
 
   /** Creates a factory using RDF4J's default {@link SimpleValueFactory}. */
   public RDF4JFactory() {
-    this.valueFactory = SimpleValueFactory.getInstance();
   }
 
   @Override
   public IRI createIRI(String iri) {
-    return new RDF4JIRI(valueFactory.createIRI(iri));
+    return new RDF4JIRI(VALUES.createIRI(iri));
   }
 
   @Override
   public Literal createLiteral(String lexicalForm) {
-    return new RDF4JLiteral(valueFactory.createLiteral(lexicalForm));
+    return new RDF4JLiteral(VALUES.createLiteral(lexicalForm));
   }
 
   @Override
   public Literal createLiteral(String lexicalForm, String languageTag) {
-    return new RDF4JLiteral(valueFactory.createLiteral(lexicalForm, languageTag));
+    return new RDF4JLiteral(VALUES.createLiteral(lexicalForm, languageTag));
   }
 
   @Override
   public Literal createLiteral(String lexicalForm, IRI datatype) {
-    org.eclipse.rdf4j.model.IRI rdf4jDatatype = RDF4JConverters.toRDF4JIRI(datatype);
-    return new RDF4JLiteral(valueFactory.createLiteral(lexicalForm, rdf4jDatatype));
+    Objects.requireNonNull(datatype, "datatype must not be null");
+    return new RDF4JLiteral(VALUES.createLiteral(lexicalForm, toValue(datatype)));
   }
 
   @Override
   public BlankNode createBlankNode() {
-    return new RDF4JBlankNode(valueFactory.createBNode());
+    return new RDF4JBlankNode(VALUES.createBNode());
   }
 
   @Override
   public BlankNode createBlankNode(String identifier) {
     Objects.requireNonNull(identifier, "identifier must not be null");
-    return new RDF4JBlankNode(valueFactory.createBNode(identifier));
+    if (identifier.isEmpty()) {
+      throw new IllegalArgumentException("BlankNode identifier must not be empty");
+    }
+    return new RDF4JBlankNode(VALUES.createBNode(identifier));
   }
 
   @Override
   public Triple createTriple(BlankNodeOrIRI subject, IRI predicate, RDFTerm object) {
-    return new RDF4JTriple(RDF4JConverters.toRDF4JResource(subject), RDF4JConverters.toRDF4JIRI(predicate),
-        RDF4JConverters.toRDF4JValue(object));
+    Objects.requireNonNull(subject, "subject must not be null");
+    Objects.requireNonNull(predicate, "predicate must not be null");
+    Objects.requireNonNull(object, "object must not be null");
+    return new RDF4JTriple((Resource) toValue(subject), toValue(predicate), toValue(object));
   }
 
   @Override
@@ -88,12 +98,12 @@ public final class RDF4JFactory implements RDF {
     // Build the bare rdf:first/rdf:rest chain ourselves: RDFCollections.asRDF would add an
     // rdf:type rdf:List triple on the head, which SimpleRdf does not emit.
     Model model = new LinkedHashModel();
-    BNode listHead = valueFactory.createBNode();
+    BNode listHead = VALUES.createBNode();
     BNode node = listHead;
     for (int i = 0; i < items.size(); i++) {
-      model.add(node, org.eclipse.rdf4j.model.vocabulary.RDF.FIRST, RDF4JConverters.toRDF4JValue(items.get(i)));
+      model.add(node, org.eclipse.rdf4j.model.vocabulary.RDF.FIRST, toValue(items.get(i)));
       boolean last = i == items.size() - 1;
-      Resource rest = last ? org.eclipse.rdf4j.model.vocabulary.RDF.NIL : valueFactory.createBNode();
+      Resource rest = last ? org.eclipse.rdf4j.model.vocabulary.RDF.NIL : VALUES.createBNode();
       model.add(node, org.eclipse.rdf4j.model.vocabulary.RDF.REST, rest);
       if (!last) {
         node = (BNode) rest;
@@ -104,5 +114,16 @@ public final class RDF4JFactory implements RDF {
     BlankNode head = new RDF4JBlankNode(listHead);
 
     return new RDFList(head, listGraph);
+  }
+
+  /** Takes a term by value, whatever its implementation, under the rules of the {@code create*} methods. */
+  static Value toValue(final RDFTerm term) {
+    return RDF4JConverters.toRDF4JValue(term, VALUES);
+  }
+
+  /** As {@link #toValue(RDFTerm)}, for an IRI. */
+  static org.eclipse.rdf4j.model.IRI toValue(final IRI iri) {
+    Objects.requireNonNull(iri, "iri must not be null");
+    return (org.eclipse.rdf4j.model.IRI) RDF4JConverters.toRDF4JValue(iri, VALUES);
   }
 }

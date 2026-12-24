@@ -11,7 +11,6 @@ import java.util.stream.Stream;
 import org.eclipse.rdf4j.model.Model;
 import org.eclipse.rdf4j.query.BooleanQuery;
 import org.eclipse.rdf4j.query.GraphQuery;
-import org.eclipse.rdf4j.query.QueryLanguage;
 import org.eclipse.rdf4j.query.QueryResults;
 import org.eclipse.rdf4j.query.TupleQuery;
 import org.eclipse.rdf4j.repository.Repository;
@@ -30,6 +29,15 @@ import io.kogn.rdf.terms.ReadableGraph;
  * immediately after execution, following the same pattern as
  * {@link SparqlUpdateRdf4j}. Results are materialised before the connection is
  * closed so that the caller never holds open store resources.</p>
+ *
+ * <p><strong>Limit: a repository that does not parse the query itself.</strong> A syntax error and
+ * a query of the wrong form are recognized while RDF4J prepares the query. A
+ * {@code SailRepository}, over a {@code MemoryStore} or a {@code NativeStore} for instance, parses
+ * it there. A repository for a remote endpoint, such as RDF4J's {@code SPARQLRepository}, does not:
+ * the query is sent as it is, and what the endpoint answers surfaces as RDF4J reports it, for a
+ * query of the wrong form as a {@link io.kogn.rdf.dataset.SparqlEvaluationException}. This class
+ * does not parse the query a second time to close that gap; it would refuse the syntax extensions
+ * of an endpoint.</p>
  */
 public class SparqlQueryRdf4j implements SparqlQuery {
 
@@ -55,13 +63,12 @@ public class SparqlQueryRdf4j implements SparqlQuery {
   @Override
   public Stream<BindingSet> select(final String sparql, final Map<String, RDFTerm> bindings) {
     SparqlErrors.requireArguments(sparql, bindings);
-    try (RepositoryConnection conn = SparqlErrors.translating(() -> Connections.open(repository))) {
-      final TupleQuery query = SparqlErrors
-          .bound(SparqlErrors.translating(() -> conn.prepareTupleQuery(QueryLanguage.SPARQL, sparql)), bindings);
+    return Connections.using(repository, conn -> {
+      final TupleQuery query = SparqlErrors.bound(SparqlErrors.preparedSelect(conn, sparql), bindings);
       final List<org.eclipse.rdf4j.query.BindingSet> rows = SparqlErrors
           .translating(() -> QueryResults.asList(query.evaluate()));
       return rows.stream().<BindingSet>map(RDF4JBindingSet::new).toList().stream();
-    }
+    });
   }
 
   @Override
@@ -72,21 +79,25 @@ public class SparqlQueryRdf4j implements SparqlQuery {
   /**
    * {@inheritDoc}
    *
-   * <p>Rejects an RDF 1.2 triple term in the result with an {@link IllegalStateException}: a SPARQL
-   * update can store one, the port data model cannot represent it.</p>
+   * <p>Rejects an RDF 1.2 triple term or directional language string in the result with an
+   * {@link IllegalStateException}: a SPARQL update can store either, the port data model can
+   * represent neither.</p>
    *
-   * @throws IllegalStateException if the result holds an RDF 1.2 triple term
+   * <p>RDF4J treats a {@code DESCRIBE} as a query for a graph too, so this method evaluates one
+   * instead of rejecting it. The port does not support {@code DESCRIBE}, so do not rely on it.</p>
+   *
+   * @throws IllegalStateException if the result holds an RDF 1.2 triple term or directional
+   *     language string
    */
   @Override
   public ReadableGraph construct(final String sparql, final Map<String, RDFTerm> bindings) {
     SparqlErrors.requireArguments(sparql, bindings);
-    try (RepositoryConnection conn = SparqlErrors.translating(() -> Connections.open(repository))) {
-      final GraphQuery query = SparqlErrors
-          .bound(SparqlErrors.translating(() -> conn.prepareGraphQuery(QueryLanguage.SPARQL, sparql)), bindings);
+    return Connections.using(repository, conn -> {
+      final GraphQuery query = SparqlErrors.bound(SparqlErrors.preparedConstruct(conn, sparql), bindings);
       final Model model = SparqlErrors.translating(() -> QueryResults.asModel(query.evaluate()));
-      RDF4JConverters.requireNoTripleTerms(model);
+      RDF4JConverters.requireRDF11Terms(model);
       return RDF4JValues.toGraph(model);
-    }
+    });
   }
 
   @Override
@@ -97,10 +108,9 @@ public class SparqlQueryRdf4j implements SparqlQuery {
   @Override
   public boolean ask(final String sparql, final Map<String, RDFTerm> bindings) {
     SparqlErrors.requireArguments(sparql, bindings);
-    try (RepositoryConnection conn = SparqlErrors.translating(() -> Connections.open(repository))) {
-      final BooleanQuery query = SparqlErrors
-          .bound(SparqlErrors.translating(() -> conn.prepareBooleanQuery(QueryLanguage.SPARQL, sparql)), bindings);
+    return Connections.using(repository, conn -> {
+      final BooleanQuery query = SparqlErrors.bound(SparqlErrors.preparedAsk(conn, sparql), bindings);
       return SparqlErrors.translating(query::evaluate);
-    }
+    });
   }
 }

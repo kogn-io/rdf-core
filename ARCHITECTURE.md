@@ -117,11 +117,14 @@ absolute, empty language tags and blank node labels, `rdf:langString` and
 a forbidden character, a malformed language tag or blank node label, an
 unpaired UTF-16 surrogate), and otherwise emits the same RDF 1.1 N-Triples in
 both, escaped, so a consumer that writes N-Triples from it gets valid output
-whichever backend produced the term. `SimpleRdf` is therefore no longer a
-lenient test double:
-code that passes against it does not fail on the RDF4J backend for input
-validity. One gap remains: `RDF4JFactory.createBlankNode` still accepts the
-empty label, which `SimpleRdf` rejects.
+whichever backend produced the term. Both factories take a term of another
+implementation by value, under the same rules as their own `create*` methods, so
+code that creates terms with one factory sees the same rejections with the other.
+What is stricter on the RDF4J side is adding: `RDF4JGraph.add` and the stores
+reject an IRI RDF4J cannot parse, an ill-typed literal, an invalid language tag
+and an invalid blank node identifier, which `SimpleGraph` accepts. The `hashCode` formulas of the terms and of
+`Triple` are part of their interfaces, so implementations mix in one hash-based
+graph.
 
 ## The dataset ports (`rdf-dataset`)
 
@@ -136,19 +139,27 @@ concern:
   `MalformedSparqlException` for a string that does not parse,
   `SparqlEvaluationException` for a well-formed one the backend could not carry
   out (an unreachable `SERVICE` endpoint, a `LOAD` that cannot fetch its
-  source), each with the backend's own signal kept as cause. The graph
+  source), each with the backend's own signal kept as cause. A valid query of
+  another form than the operation runs (an `ASK` handed to `select`) is a defect
+  of the call and an `IllegalArgumentException`. The graph
   operations — `GraphStore`, hence `DatasetTx` too, plus `DatasetTx#contains`
   and `DatasetTx#match` and the commit in `DatasetTransactor#inTransaction` — have the same kind of
   neutral type, `DatasetStorageException`: an I/O failure, a store that is shut
   down or locked, a failed read, a failed commit that is not a lost race, with
-  the backend's signal as cause. What stays outside that translation are
+  the backend's signal as cause. A store that cannot be opened for a call is this
+  type on every port, the SPARQL ports and `DatasetExport` included, and so is a
+  connection that cannot be closed after the operation succeeded: the message
+  says that it did, and a write has been applied then. If the operation failed
+  too, its own exception is the one thrown and the failed close is attached as
+  suppressed. What stays outside that translation are
   defects of the call, which keep their own types and are not worth a retry: a
   term that cannot be converted, a `NullPointerException` for a `null` argument,
-  an `IllegalArgumentException` for an empty or blank SPARQL string, and the
-  `IllegalStateException` for an RDF 1.2 triple term in a stored graph that the
-  data model cannot represent. (A triple term in a document handed to
-  `GraphImport` is different: the document is the input, not the store's state,
-  and it fails like any other unreadable document, with `RDFImportException`.)
+  an `IllegalArgumentException` for an empty or blank SPARQL string or a query of
+  the wrong form, and the `IllegalStateException` for an RDF 1.2 triple term or directional language
+  string in a stored graph that the data model cannot represent. (Either one in a
+  document handed to `GraphImport` is different: the document is the input, not
+  the store's state, and it fails like any other unreadable document, with
+  `RDFImportException`.)
   Every operation of a `DatasetTx` kept
   past the end of its transaction, the SPARQL ones as well as the graph ones,
   fails with an `IllegalStateException`, deliberately neither of the two neutral
@@ -166,8 +177,8 @@ concern:
   where) or a single named graph (any format). Where
   `GraphStore#snapshot(IRI)` returns an in-memory graph, this produces a
   document. The stream stays the caller's: it is written to and
-  flushed, never closed, and a failure to write surfaces as the neutral
-  `RdfExportException`. Deliberately *not* part of `DatasetTx`
+  flushed, never closed, and a failure to write, or to read the open store,
+  surfaces as the neutral `RdfExportException`. Deliberately *not* part of `DatasetTx`
   ([ADR-0013](docs/adr/0013-standalone-dataset-export-port.md)): a dump streams
   at the pace of the caller's sink and would hold a transaction open for that
   span while observing the whole store, and a dump cannot act as the
@@ -290,9 +301,12 @@ public member names an RDF4J type:
   `DatasetTxRdf4j`) each wrap a *caller-supplied* `Repository` and are
   store-agnostic — hand them an initialized `Repository` from anywhere and they
   work. They never initialize it themselves: on a repository that is shut down
-  (or was never initialized) every operation fails with the port's failure type
-  instead of starting the store again. They do not build a store; assembling one
-  is the hosting adapter's job (below).
+  (or was never initialized) every operation fails with a
+  `DatasetStorageException` instead of starting the store again. A query of the
+  wrong form is told apart from a failed evaluation only where the `Repository`
+  parses a query while preparing it, as every `SailRepository` does; a
+  `SPARQLRepository` sends it to its endpoint unparsed. The adapters do not
+  build a store; assembling one is the hosting adapter's job (below).
 - `DatasetExportRdf4j` streams: `RepositoryConnection#export` feeds a `Rio`
   writer that writes straight to the caller's stream, so no intermediate `Model`
   is built and a dataset larger than memory can still be dumped. The four writer
@@ -305,13 +319,16 @@ public member names an RDF4J type:
   literal the store would refuse by running it through the conversion
   `GraphStoreRdf4j#add` applies (`RDF4JConverters.toRDF4JValue`, RDF4J's
   validating literal creation). It adds each statement to the result as it is
-  reported, rejecting a triple term with the same check the read paths use. The
+  reported, rejecting an RDF 1.2 term with the same check the read paths use. The
   result is a backend-free `SimpleGraph`, so it carries no RDF4J type. Both
   forms of `readTurtle` share this one path; the form without a base hands the
   parser no base at all (`null`, not an empty string), and the parser then
   refuses a relative reference no absolute `@base` resolves as a fatal error
   with its line.
-- Foreign term implementations are accepted throughout via `RDF4JConverters`,
+- Foreign term implementations are accepted throughout via `RDF4JConverters`:
+  with RDF4J's validating value factory for the stores and `RDF4JGraph.add`, and
+  with the plain one, checking only what the `RDF` contract names, for
+  `RDF4JFactory` and for lookups and removals in an `RDF4JGraph`,
   so the adapter is a genuine portability layer rather than an RDF4J-only island
   ([ADR-0004](docs/adr/0004-converter-based-interop.md)).
 
@@ -367,6 +384,18 @@ Settled semantics worth knowing before consuming it:
   a closed handle is checked when the export call starts, so closing a handle
   does not abort a dump already streaming — it only drops the lease that was
   keeping the store from being evicted underneath it.
+- **A hosted store takes in no RDF 1.2 terms.** The RDF4J adapter wraps the store
+  it builds in a sail (`RDF11Sail`) that refuses to add a statement whose object is
+  a triple term or a directional language string. It is the one place every write
+  passes — `INSERT DATA`, `INSERT … WHERE`, `LOAD`, `ADD`/`COPY`/`MOVE` — and the
+  one that exists only where this library builds the store: the content adapters
+  over a caller-supplied `Repository` check nothing on write. The caller sees a
+  `SparqlEvaluationException`, like for any other well-formed update the store
+  cannot carry out: whether an update is refused can depend on a loaded document or
+  on what the store holds, not only on the call. `SILENT` does not hide it, since a
+  swallowed refusal would commit a half-done `COPY SILENT`. Only adding is checked, so
+  a persistent dataset that already holds such content opens, exports it and lets
+  it be removed.
 - **In-flight protection is per-dataset lease counting under a per-key lock**,
   closing the time-of-check-to-time-of-use race between acquisition and
   eviction/deletion. Enforcement reaches the accessors too: each of
@@ -504,33 +533,62 @@ Settled semantics worth knowing before consuming it:
 - **RDFS subclass reasoning is opt-in** (`ValidationOptions.rdfsSubClassReasoning`,
   default off), and a silent no-op if no `rdfs:subClassOf` axioms are present in
   either graph.
-- **RDF4J's proprietary SHACL extensions are switched off**, so `ValidationOptions`
-  alone decides reasoning behaviour and no `http://rdf4j.org/shacl-extensions#`
-  predicate in a shapes graph takes effect. This covers `rdf4j-ext:targetShape`
-  too: a shape targeting only through it never fires and the report comes back
-  conforming — target with standard SHACL
-  ([ADR-0007](docs/adr/0007-standalone-shacl-validation-port.md)). RDF4J's DASH
-  data shapes are off for the same reason: `dash:AllSubjectsTarget` and the other
-  DASH targets select nothing.
+- **A shapes graph is evaluated in full or rejected.** RDF4J accepts constructs
+  it does not evaluate and reports conformance, so the adapter checks the shapes
+  graph first and throws `ShaclValidationException` naming the construct. For the
+  `sh:` namespace the check is a positive list of predicates: what RDF4J
+  evaluates, what asks for no validation (`sh:name`, `sh:order`, report terms),
+  and declarations that do nothing until something uses them. Everything else —
+  repetition paths, `sh:xone`, validators, `sh:entailment`, SHACL-JS,
+  `sh:expression`, a misspelled term — is rejected, as are targets other than
+  `sh:SPARQLTarget`, queries that do not parse or call an unknown function, and
+  the few cases where RDF4J evaluates a known term wrongly without a word, such as
+  an empty `sh:or` or `sh:node` on a property shape. A term counts as
+  used where it is a predicate or the type of a target, so the SHACL vocabulary
+  may be part of the shapes graph. The class Javadoc of `ShaclValidationRdf4j`
+  holds the full list and what the check cannot tell
+  ([ADR-0030](docs/adr/0030-shapes-graph-evaluated-in-full-or-rejected.md)).
+- **RDF4J's proprietary SHACL extensions and DASH are switched off**, so
+  `ValidationOptions` alone decides reasoning behaviour, and identical shapes do
+  not validate differently per backend. Shapes using
+  `http://rdf4j.org/shacl-extensions#` predicates, DASH constraints or DASH
+  targets are rejected; target with standard SHACL instead.
 - **The shapes are exactly the `shapes` argument.** A `sh:shapesGraph` triple or
   an `rdf4j-ext:DataAndShapesGraphLink` inside the shapes graph is dropped before
   RDF4J reads it; RDF4J would follow it to another shapes graph and skip every
   shape it was handed. This matters for `validate(g, g, options)`, where a data
   graph naming its shapes graph is also the shapes graph. In the data graph the
-  triple is plain data and stays.
-- **Every result is reported.** RDF4J caps results at 1000 per constraint by
-  default; the adapter lifts that cap and the total one, so `results()` is
-  complete. The price is memory: a run over badly broken data holds every result
-  at once.
+  triple is plain data and stays. `owl:imports` is not followed.
+- **The number of results is not capped.** RDF4J caps results at 1000 per constraint by
+  default; the adapter lifts that cap and the total one. The price
+  is memory: a run over badly broken data holds every result at once.
+- **A report can conform although the data does not, where two focus nodes share a
+  value node.** RDF4J can lose the result for one of them if a property shape
+  checks its value nodes by further property shapes, which ordinary shapes do.
+  Inside `sh:or` or `sh:qualifiedValueShape` the report can then conform wrongly;
+  elsewhere it lacks a result, and inside `sh:not` it can hold a violation that is
+  none. The defect depends on the data, so such shapes are not rejected; the class
+  Javadoc has an example.
+- **Validation opens no network connection.** A shapes graph may come from an
+  untrusted source, so a SPARQL query in it that holds a `SERVICE` call ends the run
+  with `ShaclValidationException` before any part of the query is evaluated. The
+  query is refused as a whole, whether or not the data would lead to the call:
+  under `SERVICE SILENT` or in an expression such as `COALESCE`, RDF4J would
+  swallow the refusal of the single call and report on an answer nobody gave. Only
+  a call with an empty body (`SERVICE <e> {}`) passes: RDF4J's parser drops it.
 - **A run that yields no report at all fails with the port's neutral
   `ShaclValidationException`** — an unparsable shapes graph, a construct the
   backend does not support, a term it rejects. A malformed RDF list or a cyclic
   blank-node path expression in the shapes graph is rejected the same way before
   RDF4J sees it, since RDF4J would exhaust the heap or the stack on it (an IRI is
-  always a predicate path, so `ex:p sh:inversePath ex:p` is no cycle). It is the
-  counterpart to the dataset ports' `ConcurrencyConflictException`: the caller
-  handles a broken input without naming a backend exception type, with the
-  backend's own signal kept as `cause`. A *non-conforming* data graph is not
+  always a predicate path, so `ex:p sh:inversePath ex:p` is no cycle). Valid
+  shapes can still be too long or nested too deep for the stack RDF4J recurses on;
+  that `StackOverflowError` is translated as well. The adapter translates no other
+  `Error`, but RDF4J may wrap one, an `OutOfMemoryError` for instance, in an
+  exception of its own, which then arrives translated with the `Error` in its cause
+  chain. The exception is the counterpart to the dataset ports'
+  `ConcurrencyConflictException`: the caller handles a broken input without naming
+  a backend exception type, with the backend's own signal kept as `cause`. A *non-conforming* data graph is not
   this — that is a normal run reporting `conforms() == false`.
 
 `rdf-shacl-rdf4j` wraps RDF4J's `ShaclValidator` and loads both graphs into
@@ -703,7 +761,10 @@ A versioned dataset keeps the caller's content graph (the draft view) beside
 four fixed graphs of the library — published view, content store, history and
 config — named by `VersioningGraphs` and described by the vocabulary
 `VocabVersioning`
-([ADR-0023](docs/adr/0023-versioned-dataset-fixed-named-graphs.md)). A query
+([ADR-0023](docs/adr/0023-versioned-dataset-fixed-named-graphs.md)). The
+namespace of these graphs, `VersioningGraphs.PREFIX`, is reserved for the
+library, for graphs of later versions too: callers create no graphs of their own
+there, and a content graph under it is rejected. A query
 without `FROM` / `GRAPH` runs over the union of all named graphs of the dataset
 and so sees duplicates and CID subjects; consumers name their graphs. The design discussion behind ADR-0021–0023
 is kept as historical background in
@@ -722,10 +783,10 @@ and [CONTRIBUTING](CONTRIBUTING.md) for the day-to-day commands.
 
 - No default graph / full RDF 1.1 dataset semantics (see above).
 - No RDF 1.2 extensions: the data model is RDF 1.1. Triple terms and
-  directional language strings have no representation; keeping them out of a
-  store is the caller's job, the read paths reject a triple term they meet,
-  `GraphImport` rejects both extensions, and `DatasetExport` writes whatever
-  the store holds.
+  directional language strings have no representation; a hosted store refuses
+  both on write, keeping them out of a caller-supplied `Repository` is the
+  caller's job, the read paths and `GraphImport` reject both, and
+  `DatasetExport` writes whatever the store holds.
 - No SPARQL `DESCRIBE`.
 - No object mapping, and no general reasoning or inference layer — this is a
   data-model and store-access abstraction, not a framework. The one exception is

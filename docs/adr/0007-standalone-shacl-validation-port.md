@@ -1,6 +1,8 @@
 # ADR-0007: Standalone, non-transactional SHACL validation port
 
-Status: Accepted
+Status: Accepted — that shapes using a switched-off extension are ignored is
+corrected by [ADR-0030](0030-shapes-graph-evaluated-in-full-or-rejected.md):
+they are rejected
 
 ## Context
 

@@ -54,8 +54,9 @@ public interface DatasetExport {
    * address a default graph, since both require a named-graph {@link IRI}.</p>
    *
    * <p>This port checks nothing against the RDF 1.1 data model (see {@link io.kogn.rdf.terms})
-   * and writes the store's content as it is. Under that precondition the document is RDF 1.1.
-   * If the store holds an RDF 1.2 triple term, which a SPARQL update stores unchecked, the
+   * and writes the store's content as it is. The document is RDF 1.1 if that content is.
+   * If the store holds an RDF 1.2 triple term or directional language string, which a SPARQL
+   * update can store unless the store refuses it (see {@link SparqlUpdate}), the
    * document carries it in RDF 1.2 syntax, which an RDF 1.1-only reader does not understand;
    * unlike {@link GraphStore#snapshot(IRI)}, this port throws no {@link IllegalStateException} for
    * such content.</p>
@@ -70,8 +71,11 @@ public interface DatasetExport {
    * @throws NullPointerException if {@code out} or {@code format} is {@code null}
    * @throws IllegalArgumentException if {@code format} is not
    *     {@linkplain RdfFormat#isQuadCapable() quad-capable}
-   * @throws RdfExportException if writing to {@code out} fails, or the store cannot be read —
-   *     for instance because it is shut down
+   * @throws RdfExportException if writing to {@code out} fails, or the open store fails while it
+   *     is being read
+   * @throws DatasetStorageException if the store cannot be opened — for instance because it is
+   *     shut down —, in which case nothing was written to {@code out}, or cannot be closed after
+   *     the complete document was written
    */
   void export(OutputStream out, RdfFormat format);
 
@@ -94,8 +98,11 @@ public interface DatasetExport {
    *     {@code null}
    * @throws NullPointerException if {@code out}, {@code format} or {@code namedGraph} is
    *     {@code null}
-   * @throws RdfExportException if writing to {@code out} fails, or the store cannot be read —
-   *     for instance because it is shut down
+   * @throws RdfExportException if writing to {@code out} fails, or the open store fails while it
+   *     is being read
+   * @throws DatasetStorageException if the store cannot be opened — for instance because it is
+   *     shut down —, in which case nothing was written to {@code out}, or cannot be closed after
+   *     the complete document was written
    */
   void export(OutputStream out, RdfFormat format, IRI namedGraph);
 }

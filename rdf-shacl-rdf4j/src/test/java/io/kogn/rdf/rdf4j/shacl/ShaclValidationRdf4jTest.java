@@ -18,9 +18,8 @@ import org.eclipse.rdf4j.model.Resource;
 import org.eclipse.rdf4j.model.impl.LinkedHashModel;
 import org.eclipse.rdf4j.model.util.Values;
 import org.eclipse.rdf4j.model.vocabulary.SHACL;
-import org.eclipse.rdf4j.sail.SailConnection;
+import org.eclipse.rdf4j.sail.NotifyingSailConnection;
 import org.eclipse.rdf4j.sail.SailException;
-import org.eclipse.rdf4j.sail.helpers.SailWrapper;
 import org.eclipse.rdf4j.sail.memory.MemoryStore;
 import org.eclipse.rdf4j.sail.shacl.ast.ShaclUnsupportedException;
 import org.junit.jupiter.api.Test;
@@ -56,7 +55,6 @@ class ShaclValidationRdf4jTest {
   private static final String RDFS_NS = "http://www.w3.org/2000/01/rdf-schema#";
   private static final String XSD_NS = "http://www.w3.org/2001/XMLSchema#";
   private static final String RDF4J_SHACL_EXTENSIONS_NS = "http://rdf4j.org/shacl-extensions#";
-  private static final String DASH_NS = "http://datashapes.org/dash#";
   private static final long LIST_GUARD_TIMEOUT_SECONDS = 10;
   /** More violations of one constraint than RDF4J reports by default (1000). */
   private static final int MANY_VIOLATIONS = 1500;
@@ -82,10 +80,6 @@ class ShaclValidationRdf4jTest {
 
   private IRI xsdInteger() {
     return rdf.createIRI(XSD_NS + "integer");
-  }
-
-  private IRI xsdBoolean() {
-    return rdf.createIRI(XSD_NS + "boolean");
   }
 
   private IRI rdfFirst() {
@@ -234,110 +228,6 @@ class ShaclValidationRdf4jTest {
 
     assertThat(report.conforms()).isTrue();
     assertThat(report.results()).isEmpty();
-  }
-
-  /**
-   * Pins issue #67: {@link ValidationOptions#rdfsSubClassReasoning()} is the sole authority
-   * over subclass reasoning. A shapes graph carrying RDF4J's proprietary
-   * {@code http://rdf4j.org/shacl-extensions#rdfsSubClassReasoning} override must not flip a
-   * caller's explicit {@code false} to {@code true} — the port would otherwise let the shapes
-   * graph override the caller, which a second SHACL engine that does not know this predicate
-   * would not honor.
-   */
-  @Test
-  void rdf4jExtensionPredicateOnAShapeDoesNotOverrideADisabledCallerOption() {
-    Graph shapes = animalShapeRequiringName();
-    shapes.add(ex("AnimalShape"), rdf4jShaclExtension("rdfsSubClassReasoning"),
-        rdf.createLiteral("true", xsdBoolean()));
-
-    Graph data = rdf.createGraph();
-    data.add(ex("Dog"), subClassOf(), ex("Animal"));
-    data.add(ex("rex"), a(), ex("Dog"));
-    // no ex:name -> would violate sh:minCount 1 if the shape fired
-
-    ShaclReport report = validation.validate(data, shapes, ValidationOptions.defaults());
-
-    assertThat(report.conforms()).isTrue();
-    assertThat(report.results()).isEmpty();
-  }
-
-  /**
-   * Counter-proof for {@link #rdf4jExtensionPredicateOnAShapeDoesNotOverrideADisabledCallerOption()}:
-   * the very same shapes (extension predicate included) and data do violate once the caller
-   * itself enables {@link ValidationOptions#rdfsSubClassReasoning()}. This shows the shape is
-   * capable of firing and that the previous test's conforming report is not conforming for some
-   * unrelated reason.
-   */
-  @Test
-  void sameShapesAndDataViolateWhenTheCallerEnablesSubClassReasoning() {
-    Graph shapes = animalShapeRequiringName();
-    shapes.add(ex("AnimalShape"), rdf4jShaclExtension("rdfsSubClassReasoning"),
-        rdf.createLiteral("true", xsdBoolean()));
-
-    Graph data = rdf.createGraph();
-    data.add(ex("Dog"), subClassOf(), ex("Animal"));
-    data.add(ex("rex"), a(), ex("Dog"));
-    // no ex:name -> violates sh:minCount 1 once the shape fires via subclass reasoning
-
-    ShaclReport report = validation.validate(data, shapes, new ValidationOptions(true));
-
-    assertThat(report.conforms()).isFalse();
-    assertThat(report.results()).hasSize(1);
-    assertThat(report.results().get(0).focusNode()).isEqualTo(ex("rex"));
-    assertThat(report.results().get(0).severity()).isEqualTo(Severity.VIOLATION);
-  }
-
-  /**
-   * Pins the second half of switching RDF4J's extensions off: the extension vocabulary is
-   * inert as a whole, not only where it overrides {@link ValidationOptions}. A shape whose
-   * <em>only</em> target is {@code rdf4j-ext:targetShape} therefore has no target at all and
-   * never fires — and the failure mode is a silently conforming report, not an error. Pinned
-   * so the trade-off stays a decision rather than an accident.
-   */
-  @Test
-  void aShapeTargetingOnlyThroughTheRdf4jTargetShapeExtensionNeverFires() {
-    Graph shapes = animalShapeRequiringNameWithoutATarget();
-    shapes.add(ex("AnimalShape"), rdf4jShaclExtension("targetShape"), ex("AnimalTargetShape"));
-    shapes.add(ex("AnimalTargetShape"), a(), sh("PropertyShape"));
-    shapes.add(ex("AnimalTargetShape"), sh("path"), a());
-    shapes.add(ex("AnimalTargetShape"), sh("hasValue"), ex("Animal"));
-
-    Graph data = rdf.createGraph();
-    data.add(ex("rex"), a(), ex("Animal"));
-    // no ex:name -> would violate sh:minCount 1 if the extension target selected ex:rex
-
-    ShaclReport report = validation.validate(data, shapes, ValidationOptions.defaults());
-
-    assertThat(report.conforms()).isTrue();
-    assertThat(report.results()).isEmpty();
-  }
-
-  /**
-   * Counter-proof for {@link #aShapeTargetingOnlyThroughTheRdf4jTargetShapeExtensionNeverFires()}:
-   * the same shape and data do violate once the shape carries a standard SHACL target. This
-   * shows the constraint is capable of firing and that the previous test's conforming report
-   * comes from the dead extension target, not from a broken constraint or from data that
-   * happens to satisfy it.
-   */
-  @Test
-  void theSameShapeFiresOnceItCarriesAStandardShaclTarget() {
-    Graph shapes = animalShapeRequiringNameWithoutATarget();
-    shapes.add(ex("AnimalShape"), rdf4jShaclExtension("targetShape"), ex("AnimalTargetShape"));
-    shapes.add(ex("AnimalTargetShape"), a(), sh("PropertyShape"));
-    shapes.add(ex("AnimalTargetShape"), sh("path"), a());
-    shapes.add(ex("AnimalTargetShape"), sh("hasValue"), ex("Animal"));
-    shapes.add(ex("AnimalShape"), sh("targetClass"), ex("Animal"));
-
-    Graph data = rdf.createGraph();
-    data.add(ex("rex"), a(), ex("Animal"));
-    // no ex:name -> violates sh:minCount 1 via the standard sh:targetClass
-
-    ShaclReport report = validation.validate(data, shapes, ValidationOptions.defaults());
-
-    assertThat(report.conforms()).isFalse();
-    assertThat(report.results()).hasSize(1);
-    assertThat(report.results().get(0).focusNode()).isEqualTo(ex("rex"));
-    assertThat(report.results().get(0).severity()).isEqualTo(Severity.VIOLATION);
   }
 
   /**
@@ -982,23 +872,6 @@ class ShaclValidationRdf4jTest {
   }
 
   @Test
-  void dashAllSubjectsTargetSelectsNothing() {
-    Graph shapes = animalShapeRequiringNameWithoutATarget();
-    BlankNode target = rdf.createBlankNode();
-    shapes.add(ex("AnimalShape"), sh("target"), target);
-    shapes.add(target, a(), rdf.createIRI(DASH_NS + "AllSubjectsTarget"));
-
-    Graph data = rdf.createGraph();
-    data.add(ex("rex"), a(), ex("Animal"));
-    // no ex:name -> would violate sh:minCount 1 if DASH's target were honored
-
-    ShaclReport report = validation.validate(data, shapes, ValidationOptions.defaults());
-
-    assertThat(report.conforms()).isTrue();
-    assertThat(report.results()).isEmpty();
-  }
-
-  @Test
   void everyViolationIsReportedWithoutATruncationLimit() {
     Graph shapes = personShapeRequiringName();
 
@@ -1017,7 +890,7 @@ class ShaclValidationRdf4jTest {
   @Test
   void failingSailShutDownDoesNotMaskTheOriginalException() {
     SailException shutDownFailure = new SailException("shut down failed");
-    ShaclValidationRdf4j failingShutDown = new ShaclValidationRdf4j(() -> new SailWrapper(new MemoryStore()) {
+    ShaclValidationRdf4j failingShutDown = new ShaclValidationRdf4j(() -> new MemoryStore() {
       @Override
       public void shutDown() {
         super.shutDown();
@@ -1033,10 +906,33 @@ class ShaclValidationRdf4jTest {
         .satisfies(thrown -> assertThat(thrown.getSuppressed()).containsExactly(shutDownFailure));
   }
 
+  /** The port keeps NullPointerException for a null argument; RDF4J raises one for a target row without ?this. */
+  @Test
+  void nullPointerExceptionOfTheBackendSurfacesAsTheNeutralValidationException() {
+    NullPointerException backendFailure = new NullPointerException("object must not be null");
+    ShaclValidationRdf4j failingRun = new ShaclValidationRdf4j(() -> new MemoryStore() {
+      private boolean loaded;
+
+      @Override
+      public NotifyingSailConnection getConnection() {
+        if (loaded) {
+          throw backendFailure;
+        }
+        loaded = true;
+        return super.getConnection();
+      }
+    });
+
+    assertThatThrownBy(
+        () -> failingRun.validate(rdf.createGraph(), personShapeRequiringName(), ValidationOptions.defaults()))
+        .isInstanceOf(ShaclValidationException.class)
+        .hasRootCause(backendFailure);
+  }
+
   @Test
   void failingSailShutDownAfterASuccessfulRunSurfacesAsTheNeutralValidationException() {
     SailException shutDownFailure = new SailException("shut down failed");
-    ShaclValidationRdf4j failingShutDown = new ShaclValidationRdf4j(() -> new SailWrapper(new MemoryStore()) {
+    ShaclValidationRdf4j failingShutDown = new ShaclValidationRdf4j(() -> new MemoryStore() {
       @Override
       public void shutDown() {
         super.shutDown();
@@ -1054,9 +950,9 @@ class ShaclValidationRdf4jTest {
   @Test
   void sailThatFailsWhileLoadingIsShutDown() {
     AtomicBoolean shutDown = new AtomicBoolean();
-    ShaclValidationRdf4j failingLoad = new ShaclValidationRdf4j(() -> new SailWrapper(new MemoryStore()) {
+    ShaclValidationRdf4j failingLoad = new ShaclValidationRdf4j(() -> new MemoryStore() {
       @Override
-      public SailConnection getConnection() {
+      public NotifyingSailConnection getConnection() {
         throw new SailException("no connection");
       }
 

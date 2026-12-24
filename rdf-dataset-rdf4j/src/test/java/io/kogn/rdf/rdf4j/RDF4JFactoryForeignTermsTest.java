@@ -15,8 +15,8 @@ import io.kogn.rdf.terms.Triple;
 
 /**
  * Pins that {@link RDF#createTriple} accepts terms of a foreign {@link RDF} implementation
- * (ADR-0004), as {@code graph.add(...)} on the same backend does, and rejects {@code null} with the
- * message of the shared converters.
+ * (ADR-0004), as {@code graph.add(...)} on the same backend does, and rejects {@code null} with a
+ * message naming the argument.
  */
 class RDF4JFactoryForeignTermsTest {
 
@@ -45,10 +45,10 @@ class RDF4JFactoryForeignTermsTest {
   }
 
   @Test
-  void createTripleRejectsANullSubjectWithTheConvertersMessage() {
+  void createTripleRejectsANullSubjectNamingIt() {
     final IRI p = rdf.createIRI(P);
 
     assertThatThrownBy(() -> rdf.createTriple(null, p, p)).isInstanceOf(NullPointerException.class)
-        .hasMessageContaining("resource must not be null");
+        .hasMessageContaining("subject must not be null");
   }
 }

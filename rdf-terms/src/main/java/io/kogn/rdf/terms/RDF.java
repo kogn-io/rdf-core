@@ -14,7 +14,21 @@ import java.util.List;
  * <p>Every implementation rejects the same arguments the same way: {@code null} with a
  * {@link NullPointerException}, an empty or malformed value with an {@link IllegalArgumentException}
  * (see the {@code @throws} of each factory method). A test backend must not accept more than production.
- * Whether a term can be written as N-Triples is checked by {@link RDFTerm#ntriplesString()}, not here.</p>
+ * Whether a term can be written as N-Triples is checked by {@link RDFTerm#ntriplesString()}, not here;
+ * so a factory accepts an IRI with a space, a malformed language tag or an ill-typed literal such as
+ * {@code "abc"^^xsd:integer}. A graph or a store may check more when such a term is added to it.</p>
+ *
+ * <p>A term handed to a factory method (a datatype, a component of a triple, a list item) may come from any
+ * implementation. The factory takes it by value, as if it had been created by the factory's own methods from
+ * its {@link IRI#getIRIString()}, its {@link BlankNode#uniqueReference()}, or its
+ * {@link Literal#getLexicalForm()} with its {@link Literal#getLanguageTag()} or else its
+ * {@link Literal#getDatatype()}; a literal that reports neither is an {@code xsd:string}, and one with a language
+ * tag is an {@code rdf:langString}, whatever other datatype it reports beside the tag. The same rejections
+ * therefore apply: a {@link NullPointerException} if a string the term is made of is {@code null}, an
+ * {@link IllegalArgumentException} for an IRI that is not absolute, an empty blank node identifier, an empty
+ * language tag and {@code rdf:langString} without a language tag. {@code rdf:dirLangString} is rejected with a
+ * language tag as well as without one, since the base direction would be lost, and so is a term that is neither an
+ * IRI, a blank node nor a literal.</p>
  */
 public interface RDF extends IRIFactory {
 
@@ -59,7 +73,7 @@ public interface RDF extends IRIFactory {
    * @return the literal instance
    * @throws NullPointerException if {@code lexicalForm} or {@code datatype} is {@code null}
    * @throws IllegalArgumentException if {@code datatype} is {@code rdf:langString} or
-   *     {@code rdf:dirLangString}
+   *     {@code rdf:dirLangString}, or is not an absolute IRI
    */
   Literal createLiteral(String lexicalForm, IRI datatype);
 
@@ -92,11 +106,15 @@ public interface RDF extends IRIFactory {
    * @param object the object
    * @return the triple instance
    * @throws NullPointerException if {@code subject}, {@code predicate} or {@code object} is {@code null}
+   * @throws IllegalArgumentException if a component is a term this factory would not create, see {@link RDF}
    */
   Triple createTriple(BlankNodeOrIRI subject, IRI predicate, RDFTerm object);
 
   /**
    * Creates a new empty graph.
+   *
+   * <p>The graph may reject, with an {@link IllegalArgumentException} on {@code add}, a term the factory
+   * accepts: a graph of the RDF4J backend applies the checks of its stores.</p>
    *
    * @return a new graph instance
    */
@@ -114,6 +132,8 @@ public interface RDF extends IRIFactory {
    * @param items the RDF terms to include in the list
    * @return an RDF list whose head is the first chain node and whose graph holds the chain
    *     triples; {@link RDFList#empty()} if {@code items} is {@code null} or empty
+   * @throws NullPointerException if an item is {@code null}
+   * @throws IllegalArgumentException if an item is a term this factory would not create, see {@link RDF}
    */
   RDFList createRDFList(List<RDFTerm> items);
 }

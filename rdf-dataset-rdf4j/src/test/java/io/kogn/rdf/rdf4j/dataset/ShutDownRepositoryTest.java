@@ -22,9 +22,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import io.kogn.rdf.dataset.DatasetStorageException;
-import io.kogn.rdf.dataset.RdfExportException;
 import io.kogn.rdf.dataset.RdfFormat;
-import io.kogn.rdf.dataset.SparqlEvaluationException;
 import io.kogn.rdf.rdf4j.RDF4JFactory;
 import io.kogn.rdf.rdf4j.RDF4JIRI;
 import io.kogn.rdf.terms.Graph;
@@ -117,22 +115,22 @@ class ShutDownRepositoryTest {
 
   @ParameterizedTest
   @EnumSource(Backend.class)
-  @DisplayName("SparqlQuery.ask after shutDown fails as an evaluation failure and leaves the repository shut down")
+  @DisplayName("SparqlQuery.ask after shutDown fails as a storage failure and leaves the repository shut down")
   void sparqlQuery_afterShutDown_fails(final Backend backend) {
     final SparqlQueryRdf4j query = new SparqlQueryRdf4j(shutDownAfterOneWrite(backend));
 
-    assertThatThrownBy(() -> query.ask(ASK_ANY)).isInstanceOf(SparqlEvaluationException.class)
+    assertThatThrownBy(() -> query.ask(ASK_ANY)).isInstanceOf(DatasetStorageException.class)
         .hasCauseInstanceOf(org.eclipse.rdf4j.repository.RepositoryException.class);
     assertThat(repository.isInitialized()).isFalse();
   }
 
   @ParameterizedTest
   @EnumSource(Backend.class)
-  @DisplayName("SparqlUpdate.update after shutDown fails as an evaluation failure and leaves the repository shut down")
+  @DisplayName("SparqlUpdate.update after shutDown fails as a storage failure and leaves the repository shut down")
   void sparqlUpdate_afterShutDown_fails(final Backend backend) {
     final SparqlUpdateRdf4j update = new SparqlUpdateRdf4j(shutDownAfterOneWrite(backend));
 
-    assertThatThrownBy(() -> update.update(INSERT_TRIPLE)).isInstanceOf(SparqlEvaluationException.class);
+    assertThatThrownBy(() -> update.update(INSERT_TRIPLE)).isInstanceOf(DatasetStorageException.class);
     assertThat(repository.isInitialized()).isFalse();
   }
 
@@ -143,7 +141,7 @@ class ShutDownRepositoryTest {
     final DatasetExportRdf4j export = new DatasetExportRdf4j(shutDownAfterOneWrite(backend));
 
     assertThatThrownBy(() -> export.export(new ByteArrayOutputStream(), RdfFormat.NQUADS))
-        .isInstanceOf(RdfExportException.class);
+        .isInstanceOf(DatasetStorageException.class);
     assertThat(repository.isInitialized()).isFalse();
   }
 

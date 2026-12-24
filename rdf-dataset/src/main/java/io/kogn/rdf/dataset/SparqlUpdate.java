@@ -27,6 +27,12 @@ import io.kogn.rdf.terms.RDFTerm;
  * string is a valid SPARQL 1.1 update that does nothing; this port rejects it all the same, as a
  * call that most likely lost its update on the way.</p>
  *
+ * <p>A store that cannot be opened for the call is a {@link DatasetStorageException}, as on every
+ * other port of this package. The same type reports that the update succeeded and only closing the
+ * connection failed after it; its message says so, and running the update again would apply it
+ * twice. A query handed to {@link #update(String)} is no update and a
+ * {@link MalformedSparqlException}.</p>
+ *
  * <p><strong>Caller must address named graphs explicitly.</strong> The dataset model has
  * no default graph (see the package documentation), but this port does not parse or
  * police the SPARQL text it is given: an {@code INSERT DATA} (or {@code DELETE DATA},
@@ -43,11 +49,16 @@ import io.kogn.rdf.terms.RDFTerm;
  * backend. A graph-less delete aimed at one named graph therefore silently removes the same
  * triple from all the others.</p>
  *
- * <p><strong>Content outside the RDF 1.1 data model is not checked.</strong> Keeping the store
- * within the data model (see {@link io.kogn.rdf.terms}) is the caller's responsibility: an
- * update that stores an RDF 1.2 triple term is not rejected. Reading such content back through
- * {@link GraphStore#snapshot(io.kogn.rdf.terms.IRI)} or {@link SparqlQuery} fails with an
- * {@link IllegalStateException}; {@link DatasetExport} writes it out as it is.</p>
+ * <p><strong>Content outside the RDF 1.1 data model.</strong> Whether an update can store an
+ * RDF 1.2 triple term or directional language string (see {@link io.kogn.rdf.terms}) depends on
+ * the store. One that this library's hosting adapter builds ({@code rdf-dataset-hosting-rdf4j})
+ * refuses it: the update fails with a {@link SparqlEvaluationException}, even where it is marked
+ * {@code SILENT}. A store the caller supplies is not checked, and keeping it within the data model
+ * is the caller's responsibility. Reading such content back through
+ * {@link GraphStore#snapshot(io.kogn.rdf.terms.IRI)}, {@link DatasetTx#match} or
+ * {@link SparqlQuery} fails with an {@link IllegalStateException};
+ * {@link DatasetExport} writes it out as it is. An update can also remove it again, by naming it
+ * ({@code DELETE DATA}) or by a pattern that matches it ({@code DELETE WHERE}).</p>
  */
 public interface SparqlUpdate {
 
@@ -64,6 +75,9 @@ public interface SparqlUpdate {
    * @throws MalformedSparqlException if the SPARQL string is syntactically invalid
    * @throws SparqlEvaluationException if the SPARQL string is well-formed but the backend fails
    *     while evaluating it
+   * @throws DatasetStorageException if the store cannot be opened, in which case nothing was
+   *     executed, or cannot be closed after the update succeeded, in which case the update has
+   *     been applied
    */
   void update(String sparql);
 
@@ -81,10 +95,14 @@ public interface SparqlUpdate {
    *     {@link #update(String)}
    * @throws NullPointerException if {@code sparql} or {@code bindings} is {@code null}, or
    *     {@code bindings} holds a {@code null} name or value
-   * @throws IllegalArgumentException if {@code sparql} is empty or blank
+   * @throws IllegalArgumentException if {@code sparql} is empty or blank, or the backend
+   *     rejects a term of {@code bindings} (see {@link GraphStore})
    * @throws MalformedSparqlException if the SPARQL string is syntactically invalid
    * @throws SparqlEvaluationException if the SPARQL string is well-formed but the backend fails
    *     while evaluating it
+   * @throws DatasetStorageException if the store cannot be opened, in which case nothing was
+   *     executed, or cannot be closed after the update succeeded, in which case the update has
+   *     been applied
    */
   void update(String sparql, Map<String, RDFTerm> bindings);
 }

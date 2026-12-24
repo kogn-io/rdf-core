@@ -24,8 +24,7 @@
  *
  * <p>The repository must be initialized before it is handed in, and the wrappers never initialize
  * it: an operation on a repository that is shut down — or was never initialized, which RDF4J does
- * not tell apart — fails with the port's failure type ({@code DatasetStorageException} for the
- * graph operations and transactions, {@code SparqlEvaluationException} for SPARQL,
- * {@code RdfExportException} for the export) rather than starting the store again.</p>
+ * not tell apart — fails with a {@code DatasetStorageException} on every port, rather than
+ * starting the store again.</p>
  */
 package io.kogn.rdf.rdf4j.dataset;
