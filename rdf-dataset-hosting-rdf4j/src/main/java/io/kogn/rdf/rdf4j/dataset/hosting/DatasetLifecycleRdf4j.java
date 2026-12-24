@@ -596,17 +596,27 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
     try {
       repository.init();
     } catch (final RepositoryLockedException e) {
-      // another owner holds the store open, so this call created nothing: there is nothing to roll
+      // if another owner holds the store open, this call created nothing: there is nothing to roll
       // back, and removing the storage — even one isNew took for new, in a race with that owner —
-      // would wipe the owner's dataset from under it.
+      // would wipe the owner's dataset from under it. RDF4J says "locked" as well if it could not make
+      // the lock of a new store; that is a failed creation like any other.
       final DatasetStoreLockedException locked = new DatasetStoreLockedException("dataset '" + id.value()
           + "' cannot be opened: its store is locked by another owner of the storage (another lifecycle over the"
           + " same storage root, in this or another process)", e);
       if (isNew && storage != null) {
+        final boolean ownedElsewhere;
         try {
-          storage.abandonCreation(id);
+          ownedElsewhere = storage.abandonCreation(id);
+        } catch (final DatasetStorage.UndeterminableLockException unknown) {
+          unknown.addSuppressed(e);
+          throw unknown;
         } catch (final RuntimeException markerFailure) {
           locked.addSuppressed(markerFailure);
+          throw locked;
+        }
+        if (!ownedElsewhere) {
+          rollBackCreation(id, repository, true, e);
+          throw e;
         }
       }
       throw locked;
