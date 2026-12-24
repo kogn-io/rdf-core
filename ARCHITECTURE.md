@@ -438,7 +438,8 @@ Settled semantics worth knowing before consuming it:
   lifecycle itself is creating a dataset, neither of its listings names it. Before
   such a leftover is cleared away, RDF4J's own lock on the store is asked for: if
   another owner holds it, `acquire`, `delete` and `clearDeletionLeftover` fail with
-  `DatasetStoreLockedException` and touch nothing. That is a precaution, not
+  `DatasetStoreLockedException` and touch nothing; if that cannot be determined, they
+  fail with an `UncheckedIOException` and touch nothing either. That is a precaution, not
   coordination: one lifecycle per storage location stays the contract, and the class
   Javadoc of `DatasetLifecycleRdf4j` names what the lock does not cover. A dataset
   without the file is intact, whatever version wrote it. The marker covers the death of the process; after a power
@@ -485,7 +486,9 @@ Settled semantics worth knowing before consuming it:
   `clearDeletionLeftover` — throws `UncheckedIOException` when it cannot tell
   whether the storage root, a dataset's directory or one of its markers exists,
   rather than take what it cannot examine for absent: a `delete` that returns has
-  left nothing behind, and a listing that returns is complete. `list()` skips
+  left nothing behind, and a listing that returns is complete. The former does not
+  hold for a symbolic link in place of a dataset's directory, which is not
+  supported: `delete` does not follow it, so the files stay in its target. `list()` skips
   directories under the storage root that are not datasets (strict UTF-8 decoding, `DatasetId` validation and a
   round trip back to the directory name); a foreign directory whose name
   happens to be a valid encoded id is still listed (as a leftover if it is empty),

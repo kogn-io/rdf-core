@@ -8,6 +8,8 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
@@ -273,6 +275,10 @@ class DatasetStorage {
    * Prepares the directory of a dataset about to be created: makes it if need be and writes the
    * {@value #CREATION_MARKER_FILE_NAME} marker into it.
    *
+   * <p>A failure removes nothing: a directory made here stays behind empty, a leftover the next creation
+   * uses as it is, and what else is in the way may be a link to a dataset whose target is missing right
+   * now.</p>
+   *
    * @param id the dataset id
    * @throws UncheckedIOException if the directory or the marker cannot be written; the creation must
    *     not go on then
@@ -285,13 +291,7 @@ class DatasetStorage {
       Files.createFile(dir.resolve(CREATION_MARKER_FILE_NAME));
     } catch (final IOException e) {
       creating.remove(id);
-      final UncheckedIOException failure = new UncheckedIOException("cannot create the dataset storage " + dir, e);
-      try {
-        Files.deleteIfExists(dir); // empty, or not ours: the system refuses to remove any other
-      } catch (final IOException undoFailure) {
-        failure.addSuppressed(undoFailure);
-      }
-      throw failure;
+      throw new UncheckedIOException("cannot create the dataset storage " + dir, e);
     }
   }
 
@@ -338,10 +338,12 @@ class DatasetStorage {
    * that a dataset is now in a broken intermediate state.</p>
    *
    * <p>A creation that another owner of the storage is still working on, as told by the lock it holds
-   * on the store, is refused: nothing is removed or marked.</p>
+   * on the store, is refused: nothing is removed or marked. The same goes for one whose lock cannot be
+   * examined.</p>
    *
    * @param id the dataset id
    * @throws DatasetStoreLockedException if another owner of the storage is creating the dataset
+   * @throws UndeterminableLockException if it cannot be determined whether one is
    * @throws RuntimeException the failure of the walk, after the id has been marked
    */
   void deleteOrMarkDeletionLeftover(final DatasetId id) {
@@ -355,8 +357,8 @@ class DatasetStorage {
         writeDeletionMarker(id, dir);
       }
       deleteDirectory(id);
-    } catch (final DatasetStoreLockedException e) {
-      throw e; // not a failed delete: the dataset is another owner's
+    } catch (final DatasetStoreLockedException | UndeterminableLockException e) {
+      throw e; // not a failed delete: the dataset is, or may be, another owner's
     } catch (final RuntimeException e) {
       inProcessDeletionLeftovers.add(id);
       log.error("Deleting the storage of dataset {} failed; the identifier is marked as carrying a deletion leftover,"
@@ -372,8 +374,9 @@ class DatasetStorage {
 
   /**
    * Refuses a directory with a creation marker whose store is locked. RDF4J holds that lock from
-   * opening the store to shutting it down, the on-create hook included; the lock of a dead process
-   * does not count, RDF4J removes it when asked.
+   * opening the store to shutting it down, the on-create hook included. The lock of a dead process
+   * does not count: RDF4J removes it when asked, and where it cannot, the delete goes on and reports
+   * what stands in its way.
    */
   private void requireNotBeingCreatedElsewhere(final DatasetId id, final Path dir) {
     if (creating.contains(id) || attributesOf(dir.resolve(CREATION_MARKER_FILE_NAME)).isEmpty()) {
@@ -386,8 +389,37 @@ class DatasetStorage {
     try {
       storeLock.lockOrFail().release();
     } catch (final SailLockedException e) {
+      if (!isStoreLockHeld(dir)) {
+        return; // a dead process's lock RDF4J could not remove; it reports that as a locked store as well
+      }
       throw new DatasetStoreLockedException("dataset '" + id.value() + "' is being created by another owner of"
           + " the storage (another lifecycle over the same storage root, in this or another process)", e);
+    }
+  }
+
+  /**
+   * Whether a living process, this one included, holds RDF4J's lock on the store in {@code dir}: the
+   * operating-system lock on the file {@code lock/locked}. Only reads, so that it can tell where the
+   * lock cannot be written.
+   */
+  private static boolean isStoreLockHeld(final Path dir) {
+    try (FileChannel channel = FileChannel.open(dir.resolve("lock").resolve("locked"), StandardOpenOption.READ);
+        FileLock lock = channel.tryLock(0, Long.MAX_VALUE, true)) {
+      return lock == null;
+    } catch (final OverlappingFileLockException e) {
+      return true; // held in this process
+    } catch (final IOException e) {
+      throw new UndeterminableLockException("cannot tell whether the store in " + dir + " is in use", e);
+    }
+  }
+
+  /** It is unknown whether another owner of the storage holds a store open; nothing was removed or marked. */
+  static final class UndeterminableLockException extends UncheckedIOException {
+
+    private static final long serialVersionUID = 1L;
+
+    UndeterminableLockException(final String message, final IOException cause) {
+      super(message, cause);
     }
   }
 
