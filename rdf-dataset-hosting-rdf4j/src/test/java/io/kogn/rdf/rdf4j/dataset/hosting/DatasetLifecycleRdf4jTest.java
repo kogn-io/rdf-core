@@ -13,6 +13,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
@@ -1759,6 +1760,91 @@ class DatasetLifecycleRdf4jTest {
     }
 
     @Test
+    @DisplayName("a dataset directory linked to a missing target stays linked, and is the old dataset once the target is back")
+    void acquire_danglingDatasetLink_keepsTheLink() throws Exception {
+      final DatasetLifecycleRdf4j first = seeding();
+      first.acquire(id).close();
+      first.shutDownAll();
+      final Path volume = tmp.resolve("volume");
+      final Path unmounted = tmp.resolve("unmounted");
+      Files.move(directory, unmounted);
+      Files.createSymbolicLink(directory, volume);
+      final DatasetLifecycleRdf4j second = seeding();
+
+      assertThatThrownBy(() -> second.acquire(id)).isInstanceOf(UncheckedIOException.class);
+      assertThatThrownBy(() -> second.acquire(id)).isInstanceOf(UncheckedIOException.class);
+
+      assertThat(directory).isSymbolicLink();
+      Files.move(unmounted, volume);
+      try (DatasetHandle ds = second.acquire(id)) {
+        assertThat(ds.sparqlQuery().ask(ASK_BOTH_SEEDS)).isTrue();
+      }
+      assertThat(seeds).hasValue(1);
+    }
+
+    @Test
+    @DisplayName("the lock of a dead process that cannot be removed is a storage failure, not another owner")
+    void staleLock_notRemovable_failsAsStorage() throws Exception {
+      try (CreatingProcess creating = CreatingProcess.startAndSeedHalf(root, id)) {
+        creating.kill();
+      }
+      final DatasetLifecycleRdf4j lc = seeding();
+
+      withReadOnly(directory.resolve("lock"), () -> {
+        assertThatThrownBy(() -> lc.delete(id)).isInstanceOf(UncheckedIOException.class)
+            .hasRootCauseInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> lc.clearDeletionLeftover(id)).isInstanceOf(UncheckedIOException.class);
+        assertThatThrownBy(() -> lc.acquire(id)).isInstanceOf(IllegalStateException.class)
+            .hasRootCauseInstanceOf(AccessDeniedException.class);
+      });
+
+      try (DatasetHandle ds = lc.acquire(id)) {
+        assertThat(ds.sparqlQuery().ask(ASK_BOTH_SEEDS)).isTrue();
+      }
+    }
+
+    @Test
+    @DisplayName("the lock of a dead process whose file is write-protected does not keep the leftover from being removed")
+    void staleLock_writeProtected_isRemoved() throws Exception {
+      try (CreatingProcess creating = CreatingProcess.startAndSeedHalf(root, id)) {
+        creating.kill();
+      }
+      final DatasetLifecycleRdf4j lc = seeding();
+      Files.setPosixFilePermissions(directory.resolve("lock/locked"), PosixFilePermissions.fromString("r--------"));
+
+      lc.delete(id);
+
+      assertThat(root).isEmptyDirectory();
+    }
+
+    @Test
+    @DisplayName("a store lock that cannot be examined removes nothing and marks nothing")
+    void storeLock_undeterminable_leavesTheStorageAlone() throws Exception {
+      final DatasetLifecycleRdf4j lc = seeding();
+      try (CreatingProcess creating = CreatingProcess.startAndSeedHalf(root, id)) {
+        final Path locked = directory.resolve("lock/locked");
+        final Set<PosixFilePermission> original = Files.getPosixFilePermissions(locked);
+        Files.setPosixFilePermissions(locked, Set.of());
+        try {
+          assumeFalse(Files.isReadable(locked), "running with privileges that ignore file permissions");
+
+          assertThatThrownBy(() -> lc.delete(id)).isInstanceOf(UncheckedIOException.class)
+              .hasMessageContaining("cannot tell whether the store");
+          assertThatThrownBy(() -> lc.clearDeletionLeftover(id)).isInstanceOf(UncheckedIOException.class);
+        } finally {
+          Files.setPosixFilePermissions(locked, original);
+        }
+        assertThat(directory.resolve(".deleting")).doesNotExist();
+
+        creating.finish();
+      }
+
+      assertThat(lc.list()).containsExactly(id); // the refused calls did not mark the other owner's dataset
+      lc.acquire(id).close();
+      assertThat(seeds).hasValue(0);
+    }
+
+    @Test
     @DisplayName("the creation marker is there while the hook runs and gone once acquire returns")
     void creationMarker_removedOnlyAfterTheHook() {
       final AtomicBoolean markedInHook = new AtomicBoolean();
@@ -1852,7 +1938,7 @@ class DatasetLifecycleRdf4jTest {
           .hasMessageContaining("cannot create the dataset storage"));
       Files.setPosixFilePermissions(directory, original);
 
-      assertThat(lc.listDeletionLeftovers()).containsExactly(id); // the empty directory could not be removed
+      assertThat(lc.listDeletionLeftovers()).containsExactly(id); // the empty directory stays
       assertThat(seeds).hasValue(0);
       lc.acquire(id).close();
       assertThat(lc.list()).containsExactly(id);
