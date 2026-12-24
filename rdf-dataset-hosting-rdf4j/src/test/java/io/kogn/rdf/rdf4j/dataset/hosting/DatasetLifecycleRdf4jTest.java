@@ -1804,6 +1804,61 @@ class DatasetLifecycleRdf4jTest {
     }
 
     @Test
+    @DisplayName("a dead process's lock that can only be removed in part does not hide what the cleanup fails at")
+    void staleLock_removableInPart_failsAsStorage() throws Exception {
+      try (CreatingProcess creating = CreatingProcess.startAndSeedHalf(root, id)) {
+        creating.kill();
+      }
+      final DatasetLifecycleRdf4j lc = seeding();
+
+      withReadOnly(directory, () -> {
+        assertThatThrownBy(() -> lc.delete(id)).isInstanceOf(UncheckedIOException.class)
+            .hasRootCauseInstanceOf(AccessDeniedException.class);
+        assertThat(directory.resolve("lock")).isEmptyDirectory(); // the lock file is gone, its directory is not
+        assertThatThrownBy(() -> lc.clearDeletionLeftover(id)).isInstanceOf(UncheckedIOException.class)
+            .hasRootCauseInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> lc.acquire(id)).isInstanceOf(IllegalStateException.class)
+            .hasRootCauseInstanceOf(AccessDeniedException.class);
+      });
+
+      try (DatasetHandle ds = lc.acquire(id)) {
+        assertThat(ds.sparqlQuery().ask(ASK_BOTH_SEEDS)).isTrue();
+      }
+    }
+
+    @Test
+    @DisplayName("a creation whose store cannot make its lock file is rolled back, not taken for another owner's dataset")
+    void acquire_storeLockCannotBeMade_rollsBack() {
+      final AtomicBoolean failing = new AtomicBoolean(true);
+      final DatasetLifecycleRdf4j lc = seeding(new DatasetStorage(root) {
+        @Override
+        void beginCreation(final DatasetId created) {
+          super.beginCreation(created);
+          if (failing.getAndSet(false)) {
+            try { // RDF4J finds its lock directory and can make no file in it
+              Files.setPosixFilePermissions(Files.createDirectory(directory.resolve("lock")),
+                  PosixFilePermissions.fromString("r-x------"));
+            } catch (final IOException e) {
+              throw new UncheckedIOException(e);
+            }
+            assumeFalse(Files.isWritable(directory.resolve("lock")),
+                "running with privileges that ignore directory permissions");
+          }
+        }
+      }, graphStore -> {
+      }, DatasetLifecycleRdf4j::shutDownIfInitialized);
+
+      assertThatThrownBy(() -> lc.acquire(id)).isInstanceOf(RepositoryException.class);
+
+      assertThat(root).isEmptyDirectory();
+      assertThat(lc.list()).isEmpty();
+      try (DatasetHandle ds = lc.acquire(id)) {
+        assertThat(ds.sparqlQuery().ask(ASK_BOTH_SEEDS)).isTrue();
+      }
+      assertThat(seeds).hasValue(1);
+    }
+
+    @Test
     @DisplayName("the lock of a dead process whose file is write-protected does not keep the leftover from being removed")
     void staleLock_writeProtected_isRemoved() throws Exception {
       try (CreatingProcess creating = CreatingProcess.startAndSeedHalf(root, id)) {

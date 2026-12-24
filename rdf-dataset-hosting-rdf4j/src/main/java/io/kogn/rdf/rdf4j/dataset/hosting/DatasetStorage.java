@@ -315,17 +315,32 @@ class DatasetStorage {
   }
 
   /**
-   * Withdraws from a creation because the store turned out to belong to another owner: removes the
-   * marker, which would make the next start discard the owner's dataset, and nothing else.
+   * Withdraws from a creation whose store was reported as locked, if another owner does hold it: removes
+   * the marker, which would make the next start discard the owner's dataset, and nothing else.
+   *
+   * <p>RDF4J also reports a store as locked when it could not make the lock file. Without an owner the
+   * marker stays, since what is there is a leftover of this creation; the caller has to roll it back.</p>
    *
    * @param id the dataset id
+   * @return whether another owner holds the store; if not, nothing was done and the creation is still
+   *     under way
+   * @throws UndeterminableLockException if that cannot be determined; the marker stays
    * @throws UncheckedIOException if the marker cannot be removed
    */
-  void abandonCreation(final DatasetId id) {
+  boolean abandonCreation(final DatasetId id) {
+    final Path dir = directoryOf(id).toPath();
+    boolean underWay = false;
     try {
-      delete(directoryOf(id).toPath().resolve(CREATION_MARKER_FILE_NAME));
+      if (!isStoreLockHeld(dir)) {
+        underWay = true;
+        return false;
+      }
+      delete(dir.resolve(CREATION_MARKER_FILE_NAME));
+      return true;
     } finally {
-      creating.remove(id);
+      if (!underWay) {
+        creating.remove(id);
+      }
     }
   }
 
@@ -408,6 +423,8 @@ class DatasetStorage {
       return lock == null;
     } catch (final OverlappingFileLockException e) {
       return true; // held in this process
+    } catch (final NoSuchFileException e) {
+      return false; // no file, no lock on it: RDF4J could not make it, or removed it but not its directory
     } catch (final IOException e) {
       throw new UndeterminableLockException("cannot tell whether the store in " + dir + " is in use", e);
     }
