@@ -31,8 +31,8 @@ package io.kogn.rdf.dataset;
  * <p>What the type does <em>not</em> cover: a {@code null} argument ({@link NullPointerException}),
  * an RDF 1.2 triple term, a directional language string or a term the backend rejects in a
  * stored graph ({@link IllegalStateException}, see {@link GraphStore#snapshot}), and the use of a {@link DatasetTx} after its transaction has ended
- * ({@link IllegalStateException}, see {@link DatasetTx}) are defects of the call, not failures
- * of the store, and keep their own types. In particular a retry is pointless for them.</p>
+ * ({@link IllegalStateException}, see {@link DatasetTx}) are defects of the call or of the stored
+ * content, not failures of the store, and keep their own types. In particular a retry is pointless for them.</p>
  *
  * <p>Whether a retry of a storage failure can succeed depends on what failed, which the type
  * alone does not say; inspect the message or the cause. A failed {@link GraphStore#add} or

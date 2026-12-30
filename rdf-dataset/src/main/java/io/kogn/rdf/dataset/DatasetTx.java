@@ -70,7 +70,7 @@ public interface DatasetTx extends GraphStore, SparqlQuery, SparqlUpdate {
    * <p>Unlike the inherited {@link #snapshot(IRI) snapshot}, {@link #select select} and
    * {@link #construct construct}, which fail on an RDF 1.2 triple term or directional language
    * string (see {@link GraphStore} and {@link SparqlQuery}), this method returns only a boolean
-   * and is unaffected by one. A directional language string is a term of its own: a pattern
+   * and is unaffected by one, as by a stored term the backend rejects. A directional language string is a term of its own: a pattern
    * naming the literal with the same text and language tag does not match it.</p>
    *
    * @param namedGraph IRI identifying the named graph to search; must not be {@code null}

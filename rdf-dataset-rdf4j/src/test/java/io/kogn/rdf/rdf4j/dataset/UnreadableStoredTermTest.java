@@ -232,4 +232,22 @@ class UnreadableStoredTermTest {
 
     assertThat(graphStore.snapshot(GRAPH).size()).isEqualTo(1L);
   }
+
+  @ParameterizedTest
+  @EnumSource(Backend.class)
+  @DisplayName("a graph whose IRI the backend rejects cannot be named in a call, a variable for the graph reaches it")
+  void aGraphNamedByARejectedIRIIsReachedByVariable(final Backend backend) {
+    store(backend, Stored.ILL_TYPED_INTEGER);
+    final SparqlUpdateRdf4j update = new SparqlUpdateRdf4j(repository);
+    update.update("DELETE WHERE { GRAPH ?g { ?s ?p ?o } }");
+    update.update("INSERT { GRAPH ?g { <" + EX + "s> <" + EX + "p> 1 } } WHERE { BIND(IRI(\"" + EX + "a b\") AS ?g) }");
+    final IRI rejected = RDF.createIRI(EX + "a b");
+
+    assertThatThrownBy(() -> new GraphStoreRdf4j(repository).snapshot(rejected))
+        .isExactlyInstanceOf(IllegalArgumentException.class);
+    assertThat(new SparqlQueryRdf4j(repository).construct(CONSTRUCT).size()).isEqualTo(1L);
+
+    update.update("DELETE WHERE { GRAPH ?g { ?s ?p ?o } }");
+    assertThat(new GraphStoreRdf4j(repository).count()).isZero();
+  }
 }
