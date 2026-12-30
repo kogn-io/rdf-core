@@ -39,3 +39,4 @@ not a historical log of every change that led here.
 | [0028](0028-hosting-port-names.md) | The hosting port names its acts and its states once; corrects ADR-0015 and ADR-0018 |
 | [0029](0029-null-arguments-raise-nullpointerexception.md) | A null argument raises `NullPointerException`; corrects ADR-0017 |
 | [0030](0030-shapes-graph-evaluated-in-full-or-rejected.md) | A shapes graph is evaluated in full or rejected; corrects ADR-0007 |
+| [0031](0031-rdf4j-adapter-class-ending.md) | `Rdf4j` is the fixed ending of the RDF4J adapter classes; corrects ADR-0025 |
