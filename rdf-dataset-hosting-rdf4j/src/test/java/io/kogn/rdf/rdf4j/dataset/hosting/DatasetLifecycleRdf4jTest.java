@@ -1647,6 +1647,7 @@ class DatasetLifecycleRdf4jTest {
       assertThat(lc.list()).isEmpty();
       assertThat(lc.listDeletionLeftovers()).isEmpty();
       assertThatCode(() -> lc.delete(new DatasetId("unknown"))).doesNotThrowAnyException();
+      assertThatCode(() -> lc.list().add(new DatasetId("caller's own"))).doesNotThrowAnyException(); // a copy
     }
 
     private void persistedDataset(final Path root, final DatasetId id) {
@@ -1825,7 +1826,7 @@ class DatasetLifecycleRdf4jTest {
     }
 
     @Test
-    @DisplayName("a dataset being deleted is never named by both listings, nor as usable once the delete has begun")
+    @DisplayName("a dataset being deleted is never named by both listings, nor as usable once it is marked")
     void listings_whileDeleting_doNotOverlap() {
       final List<Set<DatasetId>> usable = new ArrayList<>();
       final List<Set<DatasetId>> leftovers = new ArrayList<>();
@@ -1918,6 +1919,30 @@ class DatasetLifecycleRdf4jTest {
         assertThat(ds.sparqlQuery().ask(ASK_BOTH_SEEDS)).isTrue();
       }
       assertThat(seeds).hasValue(2);
+    }
+
+    @Test
+    @DisplayName("a delete whose marker cannot be written hides the dataset from list while it is still running")
+    void listings_whileDeletingWithoutMarker_doNotOverlap() throws Exception {
+      final List<Set<DatasetId>> listed = new ArrayList<>();
+      final DatasetLifecycleRdf4j lc = seeding(new DatasetStorage(root) {
+        @Override
+        void deleteDirectory(final DatasetId toDelete) {
+          listed.add(CompletableFuture.supplyAsync(() -> lifecycle.list()).join());
+          listed.add(CompletableFuture.supplyAsync(() -> lifecycle.listDeletionLeftovers()).join());
+          directory.toFile().setWritable(true); // so that the delete succeeds
+          super.deleteDirectory(toDelete);
+        }
+      }, graphStore -> {
+      }, DatasetLifecycleRdf4j::shutDownIfInitialized);
+      lc.acquire(id).close();
+      Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString("r-x------"));
+      assumeFalse(Files.isWritable(directory), "running with privileges that ignore directory permissions");
+
+      lc.delete(id);
+
+      assertThat(listed).containsExactly(Set.of(), Set.of(id));
+      assertThat(lc.listDeletionLeftovers()).isEmpty();
     }
 
     /** Runs {@code action} while no entry of {@code readOnly} can be made or removed; skipped where that binds nobody. */

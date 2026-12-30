@@ -440,7 +440,7 @@ Settled semantics worth knowing before consuming it:
   closing the time-of-check-to-time-of-use race between acquisition and
   eviction/deletion. The lock is the bin lock of a `ConcurrentHashMap`, not one per
   dataset: creating, shutting down or deleting one dataset can delay the same calls
-  for another one in the same bin. Enforcement reaches the accessors too: each of
+  for another one, mostly one in the same bin. Enforcement reaches the accessors too: each of
   `graphStore()`/`sparqlQuery()`/`sparqlUpdate()`/`datasetExport()`/`transactor()`
   returns a thin,
   per-handle wrapper that throws `IllegalStateException` once *that* handle is
