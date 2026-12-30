@@ -96,8 +96,9 @@ not *published*. Afterwards bump `<revision>` in the root POM to the next
 - **Acronyms are written in capitals** — `IRI`, `RDF` (`ContentAddressedIRIGenerator`,
   `generateIRI`, `RDFDatasetCanonicalizer`), as in the core interfaces (`IRI`, `RDF`). Names
   published before this rule stay on purpose: `SimpleRdf`, the `Vocab*` classes, `RdfFormat`,
-  `RdfExportException`. Applied to `rdf-cid` first (ADR-0025); other modules follow when they
-  are touched.
+  `RdfExportException`, and the public adapter classes ending in `Rdf4j` (`GraphStoreRdf4j`,
+  `ShaclValidationRdf4j`, …), whose renaming would break every consumer for the spelling alone.
+  Applied to `rdf-cid` first (ADR-0025); other modules follow when they are touched.
 - `record` for value objects (Commons-RDF-oriented term types).
 - `rdf-terms` stays **library-free** — do not add dependencies there.
 - Follow existing patterns, don't guess — look it up in the code.
