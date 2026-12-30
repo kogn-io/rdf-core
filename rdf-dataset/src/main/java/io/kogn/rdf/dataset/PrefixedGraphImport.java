@@ -13,7 +13,7 @@ import io.kogn.rdf.terms.IRI;
  *
  * <p>A graph has no place for prefixes, so {@link GraphImport} drops them. This port is for the
  * caller that needs them as well, for example to show IRIs in the short form the author of the
- * document chose, or to write the graph back with the same prefixes:</p>
+ * document chose, or to write the graph back with the author's prefixes:</p>
  *
  * <pre>{@code
  * PrefixedGraph document = graphImport.readTurtleWithPrefixes(in, base);
@@ -46,7 +46,8 @@ import io.kogn.rdf.terms.IRI;
  *   <li><strong>Accepted by {@link GraphExport}</strong> of the same implementation. A declaration
  *       that port would refuse, such as one whose prefix name Turtle does not allow
  *       ({@code @prefix 1a: <…>}), fails the import, even where {@link GraphImport} tolerates
- *       it.</li>
+ *       it. Of two prefixes for one namespace the import reports both, while the export may write
+ *       only one of them.</li>
  * </ul>
  */
 public interface PrefixedGraphImport {

@@ -118,16 +118,25 @@ class PrefixedGraphImportTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"https://example.org/a b#", "https://example.org/\\u0020#", "https://example.org/\\uD800#",
-      "https://example.org/%zz#", "https://[bad/", "urn:", "x:"})
-  @DisplayName("a namespace is either rejected or accepted by the export")
-  void reportedNamespaceIsExportable(final String namespace) {
-    final PrefixedGraph document;
-    try {
-      document = graphImport.readTurtleWithPrefixes(turtle("@prefix ex: <" + namespace + "> ."));
-    } catch (final RDFImportException e) {
-      return;
-    }
-    new GraphExportRdf4j().write(new ByteArrayOutputStream(), document.graph(), "text/turtle", document.prefixes());
+      "https://example.org/%zz#", "https://[bad/"})
+  @DisplayName("a namespace that is not an IRI is rejected")
+  void invalidNamespaceIsRejected(final String namespace) {
+    final InputStream in = turtle("@prefix ex: <" + namespace + "> .");
+
+    assertThatThrownBy(() -> graphImport.readTurtleWithPrefixes(in)).isInstanceOf(RDFImportException.class);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"urn:", "x:", "https://example.org/\u00fc#"})
+  @DisplayName("an unusual but absolute namespace is reported as written, and the export accepts it")
+  void unusualNamespaceIsExportable(final String namespace) {
+    final PrefixedGraph document = graphImport.readTurtleWithPrefixes(turtle("@prefix ex: <" + namespace + "> ."));
+    final ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+    new GraphExportRdf4j().write(out, document.graph(), "text/turtle", document.prefixes());
+
+    assertThat(document.prefixes()).containsExactly(entry("ex", namespace));
+    assertThat(out.toString(StandardCharsets.UTF_8)).contains("<" + namespace + ">");
   }
 
   @Test
