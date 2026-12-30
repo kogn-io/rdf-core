@@ -99,7 +99,8 @@ not *published*. Afterwards bump `<revision>` in the root POM to the next
   `RdfExportException`. Applied to `rdf-cid` first (ADR-0025); other modules follow when they
   are touched. **Exception:** `Rdf4j` is the fixed ending of the classes that implement a port
   on RDF4J (`GraphStoreRdf4j`, `ShaclValidationRdf4j`, …), new ones included: most of them were
-  published with it, and renaming them would break their users for the spelling alone.
+  published with it, and renaming them would break their users for the spelling alone
+  (ADR-0031).
 - `record` for value objects (Commons-RDF-oriented term types).
 - `rdf-terms` stays **library-free** — do not add dependencies there.
 - Follow existing patterns, don't guess — look it up in the code.
