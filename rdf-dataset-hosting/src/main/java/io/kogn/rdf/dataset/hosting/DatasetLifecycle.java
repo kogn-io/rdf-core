@@ -68,8 +68,9 @@ public interface DatasetLifecycle {
    * the backend's exception for the store, the hook's own exception (or error) for the
    * hook. The next {@code acquire} then starts from scratch, the hook included — unless
    * the rollback itself fails: what is left is then treated like a deletion leftover
-   * (see above). The same goes for a creation that nobody could roll back because the process
-   * died in the middle of it: the half-created dataset is a deletion leftover for whoever opens the
+   * (see above). A creation that fails while its storage is still being prepared, before the store is
+   * opened, may also leave a deletion leftover, such as an empty directory. The same goes for a creation
+   * that nobody could roll back because the process died in the middle of it: the half-created dataset is a deletion leftover for whoever opens the
    * storage next, not a dataset. None of this applies to a store locked by another owner: this call did not
    * create it, does not roll it back and reports it as described below.</p>
    *

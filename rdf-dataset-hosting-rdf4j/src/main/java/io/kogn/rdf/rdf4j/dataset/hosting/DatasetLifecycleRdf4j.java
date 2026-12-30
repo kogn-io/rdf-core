@@ -98,9 +98,9 @@ import lombok.extern.slf4j.Slf4j;
  * <p>Each dataset is held in a {@link ManagedDataset} carrying a lease count.
  * {@link #acquire(DatasetId)} takes its lease inside the same
  * {@link ConcurrentHashMap#compute(Object, java.util.function.BiFunction)} call
- * that creates-or-finds the dataset, so the count is incremented under the
- * per-key lock before the handle is handed out. {@link #shutDown(DatasetId)} and
- * {@link #delete(DatasetId)} run under the same per-key lock and inspect the
+ * that creates-or-finds the dataset, so the count is incremented under the lock
+ * that call holds before the handle is handed out. {@link #shutDown(DatasetId)} and
+ * {@link #delete(DatasetId)} run under the same lock and inspect the
  * lease count, so a store can never be shut down or deleted while a handle is
  * open — this closes the time-of-check-to-time-of-use race that a bare
  * get-or-create + evict design suffers from.</p>
@@ -164,9 +164,18 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>A symbolic link in place of a dataset's directory is not supported. {@link #delete(DatasetId)} then
  * promises nothing about the data: it does not follow the link, so at most the link goes and the files
- * stay in its target, marked as deleted, and if the target is missing it returns without removing anything. While the target
- * is missing, {@link #acquire(DatasetId)} fails and leaves the link alone. To keep the datasets on another
+ * stay in its target, marked as deleted, and if the target is missing it returns without removing anything.
+ * While the target is missing, {@link #acquire(DatasetId)} fails and leaves the link alone, and neither
+ * {@link #list()} nor {@link #listDeletionLeftovers()} names the dataset. To keep the datasets on another
  * volume, let the {@code storageRoot} itself lie there.</p>
+ *
+ * <h2>The volume has to be mounted</h2>
+ *
+ * <p>If the volume the {@code storageRoot} lies on is not mounted, the location usually reads as absent or
+ * empty, which cannot be told from one that holds no datasets. {@link #delete(DatasetId)} then returns
+ * normally and both listings are empty, although the datasets are back once the volume is mounted, and
+ * {@link #acquire(DatasetId)} may create and seed a new dataset below the mount point. Make sure
+ * that the volume is mounted before calling this class.</p>
  *
  * <h2>Path safety</h2>
  *
@@ -187,9 +196,15 @@ import lombok.extern.slf4j.Slf4j;
  * listed as that id, or as its deletion leftover if it is empty. Keep the {@code storageRoot} free of
  * unrelated directories.</p>
  *
- * <p>Store creation runs under the per-key lock; for the expected workload
- * (few datasets, rare creation) holding the lock across store initialisation is
- * an acceptable trade for correctness.</p>
+ * <h2>What the lock covers</h2>
+ *
+ * <p>The lock is that of the {@link ConcurrentHashMap}, which has one per bin, not one per key. All calls
+ * for one id exclude each other, but ids that happen to share a bin do so as well. Creating a store,
+ * the on-create hook included, shutting one down and removing its directory all run under it, so any of
+ * these can delay an {@link #acquire(DatasetId)}, {@link #shutDown(DatasetId)}, {@link #delete(DatasetId)}
+ * or {@link #clearDeletionLeftover(DatasetId)} of an unrelated dataset. Working with a dataset through its
+ * handle takes no such lock. For the expected workload (few datasets, rare creation) that is an
+ * acceptable trade for correctness.</p>
  */
 @Slf4j
 public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMaintenance {
@@ -239,7 +254,7 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
    *     cannot be kept to write outside a lease. One-time per store, not per {@link DatasetId}:
    *     for {@code IN_MEMORY} a {@link #shutDown(DatasetId)} destroys the store, so the
    *     next {@link #acquire(DatasetId)} runs the hook again for the same id. It runs
-   *     under the per-key map lock, so it must only seed its own
+   *     under the lock that guards the dataset, see "What the lock covers" above, so it must only seed its own
    *     {@code GraphStore} and must not call back into this
    *     lifecycle ({@code acquire}/{@code shutDown}/{@code delete}/{@code list}, nor the
    *     maintenance calls or {@code shutDownAll}). A call back on the hook's own thread is
@@ -466,7 +481,7 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
   /**
    * {@inheritDoc}
    *
-   * <p>Runs under the same per-key lock as {@link #acquire(DatasetId)} and {@link #delete(DatasetId)},
+   * <p>Runs under the same lock as {@link #acquire(DatasetId)} and {@link #delete(DatasetId)},
    * so it cannot race either for the same id. A failure of the cleanup is logged at {@code ERROR}
    * and rethrown, exactly as for a failed {@link #delete(DatasetId)}, and the mark stays.</p>
    *
@@ -510,7 +525,7 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
    *
    * <p><strong>Last resort — does not honour open leases.</strong> Unlike
    * {@link #shutDown(DatasetId)} and {@link #delete(DatasetId)}, this method does not
-   * consult {@code leaseCount} or take the per-key lock: it tears every store down
+   * consult {@code leaseCount} or take the lock they run under: it tears every store down
    * unconditionally, including ones with an open {@link DatasetHandle}. Any handle
    * still open at that point keeps its {@code closed} flag {@code false} — its
    * accessors do not yet throw — but operating on the now-shut-down store fails
@@ -571,7 +586,7 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
   private void requireNotInsideOnCreate(final String operation) {
     if (insideOnCreate.get() != null) {
       throw new IllegalStateException(operation + " called from within the onCreate hook: the hook runs under the "
-          + "per-key map lock and must not call back into the lifecycle");
+          + "lock that guards the dataset and must not call back into the lifecycle");
     }
   }
 

@@ -436,9 +436,11 @@ Settled semantics worth knowing before consuming it:
   swallowed refusal would commit a half-done `COPY SILENT`. Only adding is checked, so
   a persistent dataset that already holds such content opens, exports it and lets
   it be removed.
-- **In-flight protection is per-dataset lease counting under a per-key lock**,
+- **In-flight protection is per-dataset lease counting under a lock**,
   closing the time-of-check-to-time-of-use race between acquisition and
-  eviction/deletion. Enforcement reaches the accessors too: each of
+  eviction/deletion. The lock is the bin lock of a `ConcurrentHashMap`, not one per
+  dataset: creating, shutting down or deleting one dataset can delay the same calls
+  for another one in the same bin. Enforcement reaches the accessors too: each of
   `graphStore()`/`sparqlQuery()`/`sparqlUpdate()`/`datasetExport()`/`transactor()`
   returns a thin,
   per-handle wrapper that throws `IllegalStateException` once *that* handle is
@@ -526,9 +528,13 @@ Settled semantics worth knowing before consuming it:
   `clearDeletionLeftover` — throws `UncheckedIOException` when it cannot tell
   whether the storage root, a dataset's directory or one of its markers exists,
   rather than take what it cannot examine for absent: a `delete` that returns has
-  left nothing behind, and a listing that returns is complete. The former does not
-  hold for a symbolic link in place of a dataset's directory, which is not
-  supported: `delete` does not follow it, so the files stay in its target. `list()` skips
+  left nothing behind, and a listing that returns is complete. Neither
+  holds for a symbolic link in place of a dataset's directory, which is not
+  supported: `delete` does not follow it, so the files stay in its target, and while
+  the target is missing no listing names the dataset. Nor can an unmounted volume below the
+  storage root be told from an empty location: `delete` returns normally, both
+  listings are empty, and `acquire` may create a new dataset below the mount point,
+  although the old ones are back once the volume is mounted. `list()` skips
   directories under the storage root that are not datasets (strict UTF-8 decoding, `DatasetId` validation and a
   round trip back to the directory name); a foreign directory whose name
   happens to be a valid encoded id is still listed (as a leftover if it is empty),
