@@ -23,7 +23,9 @@ import io.kogn.rdf.terms.RDFTerm;
  * value.</p>
  *
  * <p>A term RDF4J rejects when it is added to a store, such as an ill-typed literal, is handed out
- * as it is: the data model holds it, and creating a term runs none of those checks.</p>
+ * as it is: the data model holds it, and creating a term runs none of those checks. A value the
+ * data model does not accept either, such as a blank node with an empty identifier written past
+ * this library, fails on access with an {@link IllegalArgumentException}.</p>
  */
 final class RDF4JBindingSet implements BindingSet {
 

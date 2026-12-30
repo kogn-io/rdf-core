@@ -92,7 +92,9 @@ class ResourceVersioningBackendRejectionTest {
 
   @Test
   void aStoredTermTheBackendRejectsIsTheStateOfTheStoreOnEveryOperationReadingIt() {
-    final RevisionToken token = draft(A, "one");
+    final RevisionToken drafted = draft(A, "one");
+    transactor.inTransaction(tx -> versioning.publish(tx, List.of(drafted), EntryDetails.NONE));
+    final RevisionToken token = transactor.inTransaction(tx -> versioning.readDraft(tx, A).token());
     transactor.inTransaction(tx -> {
       tx.update("INSERT DATA { GRAPH <" + CONTENT.getIRIString() + "> { <" + A.getIRIString() + "> <" + Q.getIRIString()
           + "> \"abc\"^^<" + VocabXsd.INTEGER.getIRIString() + "> } }");
@@ -103,7 +105,7 @@ class ResourceVersioningBackendRejectionTest {
     final List<Function<DatasetTx, ?>> operations = List.of(tx -> versioning.readDraft(tx, A),
         tx -> versioning.replaceDraft(tx, A, replacement, token),
         tx -> versioning.publish(tx, List.of(token), EntryDetails.NONE),
-        tx -> versioning.delete(tx, A, token, EntryDetails.NONE));
+        tx -> versioning.delete(tx, A, token, EntryDetails.NONE), tx -> versioning.publishState(tx, A));
 
     assertThat(operations).allSatisfy(operation -> assertThatThrownBy(() -> transactor.inTransaction(operation::apply))
         .isExactlyInstanceOf(IllegalStateException.class)

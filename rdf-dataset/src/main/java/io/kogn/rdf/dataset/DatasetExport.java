@@ -65,7 +65,7 @@ public interface DatasetExport {
    * unlike {@link GraphStore#snapshot(IRI)}, this port throws no {@link IllegalStateException} for
    * such content. Nor does it for a term {@link GraphStore#add} rejects and an update stored: the
    * document may then be invalid, or hold an IRI with its forbidden characters
-   * percent-encoded.</p>
+   * replaced, which is another IRI.</p>
    *
    * <p>An empty dataset yields a document with no statements; depending on the format
    * that document may still carry a preamble such as namespace declarations.</p>

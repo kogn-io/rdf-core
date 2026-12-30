@@ -65,7 +65,8 @@ import io.kogn.rdf.terms.ReadableGraph;
  * compute, a term {@link GraphStore#add} rejects, such as an ill-typed literal
  * ({@code "abc"^^xsd:integer}) or an IRI with a space. {@link #construct} fails with an
  * {@link IllegalStateException} that names the term if its result holds one. {@link #select}
- * returns the term as it is, which makes it the way to find one; handing it back to the store, in
+ * returns the term as it is, since the data model accepts it, which makes it the way to find one;
+ * handing it back to the store, in
  * {@code bindings} or in a graph to add, is the {@link IllegalArgumentException} described at
  * {@link GraphStore}.</p>
  */
