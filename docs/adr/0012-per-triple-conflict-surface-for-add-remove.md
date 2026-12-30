@@ -34,7 +34,7 @@ they did anyway:
 `size()` is also not O(1) here — `sizeInternal` streams and counts the whole
 context — so the old code ran two whole-graph scans per `add`/`remove` call in
 addition to over-observing. Tracked in
-[issue #64](https://github.com/kogn-io/rdf-core/issues/64).
+[issue #64](https://github.com/kogn-io/kognio-rdf/issues/64).
 
 `DatasetTx#contains` (ADR-0008) already showed the way out for a different
 problem: `RepositoryConnection#hasStatement` with a fully concrete

@@ -30,7 +30,7 @@ fire. Conflict detection then walks the statement list of the wrong instance,
 finds it empty, and both commits pass. A guard that only *looks up* an
 existing value never enters that path. Reproducible with plain RDF4J APIs, no
 `io.kogn` code involved. Tracked in
-[issue #23](https://github.com/kogn-io/rdf-core/issues/23).
+[issue #23](https://github.com/kogn-io/kognio-rdf/issues/23).
 
 Two ways to close the gap were on the table:
 

@@ -10,7 +10,7 @@ into `rdf-versioning`. This record fixes what its port promises: the unit that
 is versioned, how it is written, what a publish does and how versions come
 back. The values are those of the
 [design note](../design/105-versioning.md) for issue
-[#105](https://github.com/kogn-io/rdf-core/issues/105) (D1–D3, D6, D8, D10–D12).
+[#105](https://github.com/kogn-io/kognio-rdf/issues/105) (D1–D3, D6, D8, D10–D12).
 
 A caller addresses a resource through its **proxy IRI**, a stable name that
 carries no content of its own. A normal write should change the working state,

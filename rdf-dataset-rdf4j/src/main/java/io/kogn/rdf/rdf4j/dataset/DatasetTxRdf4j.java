@@ -69,7 +69,7 @@ import io.kogn.rdf.terms.ReadableGraph;
  * including one that touched none of the triples this call added or removed. A concrete
  * {@code hasStatement(s, p, o, false, context)} lookup per triple observes only that one
  * pattern, so the conflict surface of {@code add}/{@code remove} is the triples they actually
- * touch. See <a href="https://github.com/kogn-io/rdf-core/issues/64">issue 64</a> and
+ * touch. See <a href="https://github.com/kogn-io/kognio-rdf/issues/64">issue 64</a> and
  * ADR-0012.</p>
  *
  * <p>{@link #count(IRI)}, {@link #count()} and {@link #snapshot} are unaffected: they still read

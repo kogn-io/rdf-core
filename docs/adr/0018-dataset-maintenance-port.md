@@ -20,7 +20,7 @@ purpose: `acquire` retries the cleanup, but on success creates and seeds a new
 dataset, which a maintenance run does not want, and between that `acquire` and
 the `delete` it would have to follow up with, the identifier holds a real,
 openable dataset. Tracked in
-[issue #115](https://github.com/kogn-io/rdf-core/issues/115).
+[issue #115](https://github.com/kogn-io/kognio-rdf/issues/115).
 
 ## Decision
 

@@ -240,6 +240,6 @@ operation that makes the promise, not a neighbour that shares the helper.
 - ADRs: `docs/adr/` (in-place, `README.md` is the index)
 - Conventions and release model: `CLAUDE.md`
 - Architecture: `ARCHITECTURE.md`
-- Issue tracker: GitHub, `kogn-io/rdf-core` — use `gh`, not the Forgejo tooling; the repository
+- Issue tracker: GitHub, `kogn-io/kognio-rdf` — use `gh`, not the Forgejo tooling; the repository
   moved in 2026-07. Labels: `bug` / `enhancement` / `documentation` / `question` plus
   `priority: high|medium|low`.

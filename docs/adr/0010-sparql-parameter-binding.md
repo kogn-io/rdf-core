@@ -16,7 +16,7 @@ newline, an IRI with a brace) is a malformed-query failure at runtime.
 RDF4J supports this properly via `Operation#setBinding(String, Value)`; the
 port did not pass it through, so a caller could not reach it without dropping
 to the backend and losing the point of a backend-neutral port. Tracked in
-[issue #38](https://github.com/kogn-io/rdf-core/issues/38), which also names
+[issue #38](https://github.com/kogn-io/kognio-rdf/issues/38), which also names
 the precedent: `DatasetTx#contains` (ADR-0008) was introduced in the same
 context — a typed, pattern-stating API turned out to be both safer and
 better-behaved than a hand-built query string for the guard-read case. This

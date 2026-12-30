@@ -14,7 +14,7 @@
 	<description
   >Technology-agnostic RDF data model, dataset ports and RDF4J backend</description>
 
-	<url>https://github.com/kogn-io/rdf-core</url>
+	<url>https://github.com/kogn-io/kognio-rdf</url>
 
 	<!-- Maven Central requires <licenses>, <developers>, <url> and <scm>. -->
 	<licenses>
@@ -46,9 +46,9 @@
 	</modules>
 
 	<scm>
-		<connection>scm:git:https://github.com/kogn-io/rdf-core.git</connection>
-		<developerConnection>scm:git:https://github.com/kogn-io/rdf-core.git</developerConnection>
-		<url>https://github.com/kogn-io/rdf-core</url>
+		<connection>scm:git:https://github.com/kogn-io/kognio-rdf.git</connection>
+		<developerConnection>scm:git:https://github.com/kogn-io/kognio-rdf.git</developerConnection>
+		<url>https://github.com/kogn-io/kognio-rdf</url>
 	</scm>
 
 	<properties>

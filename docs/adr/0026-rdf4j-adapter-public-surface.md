@@ -62,7 +62,7 @@ The statement is narrowed to what holds and made true.
   over the `Model` in `dataset` would avoid the copy without exposing an RDF4J
   type. The copy costs O(n) eager work per call; every affected method returns
   `ReadableGraph`, so moving to a view later breaks no API
-  ([#280](https://github.com/kogn-io/rdf-core/issues/280), with a measurement
+  ([#280](https://github.com/kogn-io/kognio-rdf/issues/280), with a measurement
   first).
 - ADR-0004 and ADR-0005 stay as written and point here from their status lines;
   this ADR is their correction.

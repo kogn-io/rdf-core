@@ -87,8 +87,7 @@ not *published*. Afterwards bump `<revision>` in the root POM to the next
   human-readable name appears (POM `<name>`s, README, docs, prose). The Maven
   coordinate `io.kogn.rdf` and the `io.kogn.rdf.*` packages are something else:
   a DNS-derived namespace, already published on Maven Central, and they stay.
-  Not an inconsistency to clean up. The repository is still `kogn-io/rdf-core`
-  (issue #107).
+  Not an inconsistency to clean up. The repository is `kogn-io/kognio-rdf`.
 - **Module artifact ids stay `rdf-*`.** Only the parent POM carries the project
   name (`kognio-rdf`, #126); the modules keep `rdf-terms`, `rdf-dataset`, … on
   purpose. Consumers depend on the modules directly, so renaming them would break

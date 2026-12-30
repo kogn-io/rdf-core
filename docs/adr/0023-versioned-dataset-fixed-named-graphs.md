@@ -10,7 +10,7 @@ versioning port promises; this record fixes how a versioned dataset holds the
 data. Consumers bind that format directly, by naming graphs in SPARQL
 (`FROM` / `GRAPH`), so changing it later breaks stored data, not only callers.
 The values are those of the [design note](../design/105-versioning.md) for
-issue [#105](https://github.com/kogn-io/rdf-core/issues/105) (D4, D8, D13,
+issue [#105](https://github.com/kogn-io/kognio-rdf/issues/105) (D4, D8, D13,
 Q2).
 
 The same proxy IRI stands for different statements depending on the state a

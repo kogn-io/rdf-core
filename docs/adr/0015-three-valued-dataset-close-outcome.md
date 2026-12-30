@@ -25,7 +25,7 @@ nothing in the port making that observable. Nor could the outcome be
 reconstructed from a second call: against a `PERSISTENT` store `list()` still
 reports the dataset after a successful eviction, because it also enumerates
 datasets that are persisted but not currently open. Tracked in
-[issue #111](https://github.com/kogn-io/rdf-core/issues/111).
+[issue #111](https://github.com/kogn-io/kognio-rdf/issues/111).
 
 ## Decision
 
