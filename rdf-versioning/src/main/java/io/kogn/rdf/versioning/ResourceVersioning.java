@@ -47,6 +47,11 @@ import io.kogn.rdf.terms.ReadableGraph;
  * to the store before it removes the old draft, {@link #publish} and {@link #delete} write the
  * history entry, which carries the caller's creator, before anything else.</p>
  *
+ * <p>A SPARQL update can store such a term past the library. An operation that reads it fails with
+ * an {@link IllegalStateException} naming the term, as {@link DatasetTx#match} documents, and
+ * one that reads an RDF 1.2 triple term or directional language string with the same type. Both
+ * are raised before the first write, apart from the binding on first use.</p>
+ *
  * <p><strong>Concurrency and cost.</strong> The sole implementation reads by statement
  * pattern ({@link DatasetTx#match}, {@link DatasetTx#contains}), every pattern bound to the
  * proxy IRI of the operation or to the CID, history entries, fragment IRIs and blank nodes
@@ -146,9 +151,7 @@ import io.kogn.rdf.terms.ReadableGraph;
  * with its default index spec ({@code spoc,posc,cosp}); a {@code NativeStore} with the RDF4J default
  * {@code spoc,posc} has no index led by the object or by the graph, so it scans the
  * whole store for it, every graph of the dataset included (history and content store
- * too), once per blank node of the slice. A triple term or a directional language
- * string (both RDF 1.2), or a stored term the backend rejects, in a pattern an operation reads
- * makes it fail with {@link IllegalStateException}, as {@link DatasetTx#match} documents.</p>
+ * too), once per blank node of the slice.</p>
  *
  * <p><strong>Union reads.</strong> On a versioned dataset a query without {@code FROM}
  * or {@code GRAPH} runs over the union of all named graphs and sees the library's
@@ -188,7 +191,8 @@ public interface ResourceVersioning {
    *     config graph
    * @throws IllegalArgumentException if the backend rejects the content graph IRI; nothing
    *     is written then
-   * @throws IllegalStateException if {@code tx} has already ended
+   * @throws IllegalStateException if {@code tx} has already ended;
+   *     also if it reads a stored term the backend rejects (see the class description)
    * @throws NullPointerException if {@code tx} is {@code null}
    */
   void bindContentGraph(DatasetTx tx);
@@ -235,7 +239,8 @@ public interface ResourceVersioning {
    * @throws IllegalArgumentException if {@code proxyIRI} contains a {@code #} or the
    *     backend rejects it
    * @throws IllegalStateException if {@code tx} has already ended, or the revision
-   *     counter or the fragment index in the history graph is malformed
+   *     counter or the fragment index in the history graph is malformed;
+   *     also if it reads a stored term the backend rejects (see the class description)
    * @throws DatasetStorageException if the backend fails
    * @throws NullPointerException if an argument is {@code null}
    */
@@ -287,7 +292,8 @@ public interface ResourceVersioning {
    *     proxy IRI, or if the backend rejects a term of {@code triples} or {@code proxyIRI};
    *     the draft and the counter are then unchanged
    * @throws IllegalStateException if {@code tx} has already ended, or the revision
-   *     counter or the fragment index in the history graph is malformed
+   *     counter or the fragment index in the history graph is malformed;
+   *     also if it reads a stored term the backend rejects (see the class description)
    * @throws DatasetStorageException if the backend fails
    * @throws NullPointerException if an argument is {@code null}
    */
@@ -358,7 +364,8 @@ public interface ResourceVersioning {
    *     graph
    * @throws IllegalStateException if {@code tx} has already ended, or the history graph
    *     is malformed: a revision counter, a latest entry or a fragment index of a proxy
-   *     IRI that does not read back
+   *     IRI that does not read back;
+   *     also if it reads a stored term the backend rejects (see the class description)
    * @throws DatasetStorageException if the backend fails
    * @throws NullPointerException if an argument is {@code null} or {@code expected} holds
    *     {@code null}; checked before the dataset is touched
@@ -407,7 +414,8 @@ public interface ResourceVersioning {
    *     {@code proxyIRI} or the creator of {@code details}, before anything is written
    * @throws IllegalStateException if {@code tx} has already ended, or the history graph
    *     is malformed: a revision counter, an entry or a fragment index of the proxy IRI
-   *     that does not read back
+   *     that does not read back;
+   *     also if it reads a stored term the backend rejects (see the class description)
    * @throws DatasetStorageException if the backend fails
    * @throws NullPointerException if an argument is {@code null}
    */
@@ -437,7 +445,8 @@ public interface ResourceVersioning {
    * @throws IllegalArgumentException if {@code proxyIRI} contains a {@code #} or the backend
    *     rejects it
    * @throws IllegalStateException if {@code tx} has already ended, or the fragment index
-   *     of the proxy IRI in the history graph is malformed
+   *     of the proxy IRI in the history graph is malformed;
+   *     also if it reads a stored term the backend rejects (see the class description)
    * @throws DatasetStorageException if the backend fails
    * @throws NullPointerException if an argument is {@code null}
    */
@@ -473,7 +482,8 @@ public interface ResourceVersioning {
    *     {@code #}, or the backend rejects it
    * @throws IllegalStateException if {@code tx} has already ended, a subject of a
    *     {@code versioning:cid} triple naming the CID in the history is not an IRI, or
-   *     a history entry naming the CID, of any proxy IRI, records malformed fragment IRIs
+   *     a history entry naming the CID, of any proxy IRI, records malformed fragment IRIs;
+   *     also if it reads a stored term the backend rejects (see the class description)
    * @throws DatasetStorageException if the backend fails
    * @throws NullPointerException if an argument is {@code null}
    */
@@ -510,7 +520,8 @@ public interface ResourceVersioning {
    * @throws IllegalStateException if {@code tx} has already ended, the history of the
    *     proxy IRI is malformed or not gapless, a subject of a {@code versioning:cid}
    *     triple naming the CID of the entry is not an IRI, or a history entry naming that
-   *     CID, of any proxy IRI, records malformed fragment IRIs
+   *     CID, of any proxy IRI, records malformed fragment IRIs;
+   *     also if it reads a stored term the backend rejects (see the class description)
    * @throws DatasetStorageException if the backend fails
    * @throws NullPointerException if an argument is {@code null}
    */
@@ -536,7 +547,8 @@ public interface ResourceVersioning {
    * @throws IllegalArgumentException if {@code proxyIRI} contains a {@code #} or the backend
    *     rejects it
    * @throws IllegalStateException if {@code tx} has already ended, or the history of the
-   *     proxy IRI is malformed or not gapless
+   *     proxy IRI is malformed or not gapless;
+   *     also if it reads a stored term the backend rejects (see the class description)
    * @throws DatasetStorageException if the backend fails
    * @throws NullPointerException if an argument is {@code null}
    */
@@ -579,7 +591,8 @@ public interface ResourceVersioning {
    * @throws ContentGraphMismatchException if the dataset is bound to another content
    *     graph
    * @throws IllegalStateException if {@code tx} has already ended, the history of the
-   *     proxy IRI is malformed or not gapless, or its fragment index is malformed
+   *     proxy IRI is malformed or not gapless, or its fragment index is malformed;
+   *     also if it reads a stored term the backend rejects (see the class description)
    * @throws DatasetStorageException if the backend fails
    * @throws NullPointerException if an argument is {@code null}
    */

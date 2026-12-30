@@ -49,8 +49,9 @@ import io.kogn.rdf.terms.IRI;
  * datatype.</p>
  *
  * <p><strong>Terms RDF4J rejects on write.</strong> A SPARQL update can store them all the same, and
- * the export does not fail on one. RDF4J's writers percent-encode a character of an IRI that the
- * syntax forbids ({@code http://e/a b} becomes {@code http://e/a%20b}, another IRI) and write an
+ * the export does not fail on one. RDF4J's writers replace a character of an IRI that the
+ * syntax forbids by {@code %} and its hexadecimal code ({@code http://e/a b} becomes
+ * {@code http://e/a%20b}, another IRI) and write an
  * invalid language tag as it is, which leaves a document no parser has to accept.</p>
  *
  * <p><strong>Namespaces travel along.</strong> {@code export} hands the writer every
