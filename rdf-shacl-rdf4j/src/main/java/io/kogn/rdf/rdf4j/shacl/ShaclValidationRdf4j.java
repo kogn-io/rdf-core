@@ -133,10 +133,17 @@ import io.kogn.rdf.terms.SimpleRdf;
  *       {@code sh:or ( [ sh:path ex:addr ; sh:property [ sh:path ex:city ; sh:minCount 1 ] ]
  *       [ sh:path ex:mail ; sh:minCount 1 ] )}, and two persons share an address without a city. If
  *       only the first has an e-mail address, the report conforms, although the second violates the
- *       shape. The same can happen inside {@code sh:qualifiedValueShape}. Outside such constructs the
- *       report usually still does not conform, but lacks the result for one of the focus nodes. Inside
- *       {@code sh:not} the lost result can turn into a violation that is none. The defect depends on
- *       the data and most such shapes graphs are evaluated correctly, so they are not rejected.</li>
+ *       shape. The same can happen inside {@code sh:qualifiedValueShape} and where one {@code sh:not}
+ *       is nested in another. A single {@code sh:not} can instead turn the lost result into a
+ *       violation that is none. Outside such constructs the report usually still does not conform, but
+ *       lacks the result for one of the focus nodes.
+ *       <br>One target node is enough: its value nodes are the focus nodes of the nested property
+ *       shapes, and two of them can share a node in turn. Example: {@code sh:property [ sh:path ex:addr ;
+ *       sh:qualifiedMinCount 1 ; sh:qualifiedValueShape [ sh:property [ sh:path ex:city ;
+ *       sh:property [ sh:path ex:name ; sh:minCount 1 ] ] ] ]}, and one person has two addresses in
+ *       the same city, which has no name. Neither address counts, yet the report conforms.
+ *       <br>The defect depends on the data and most such shapes graphs are evaluated correctly, so
+ *       they are not rejected.</li>
  *   <li>A {@code sh:SPARQLTarget} query that computes {@code ?this} is accepted, though the expression
  *       can fail for a row, such as {@code BIND(IRI(?v) AS ?this)} for a value that makes no IRI, or
  *       an aggregate like {@code MAX} over no match. For a row left without {@code ?this} that way,
