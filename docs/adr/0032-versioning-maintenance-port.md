@@ -51,6 +51,9 @@ replaces, so one still open when the move commits fails.
 - Instances bound to the old IRI fail from the commit on. Queries that name the
   old graph are the application's to change.
 - A write past the library that commits after the move and does not read the
-  binding leaves its triples in the old graph; the library cannot see it.
+  binding leaves its triples in the old graph or, if it writes to the target,
+  adds them to the new content graph; the library cannot see it.
+- A triple the backend rejects on reading, or one outside RDF 1.1, as a SPARQL
+  update can store it, blocks the move until it is removed.
 - The content graph is held in memory during the move. That is accepted for a
   rare maintenance step.

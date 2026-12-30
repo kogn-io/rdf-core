@@ -20,8 +20,8 @@ import io.kogn.rdf.terms.SimpleIRI;
  *
  * <p>The namespace {@link #PREFIX} is reserved: every graph of the library, those a later
  * version adds included, has an IRI under it. Callers create no graphs of their own there.
- * {@link ResourceVersioningNamedGraphs} accepts no content graph under it; any other write
- * to such a graph is not checked.</p>
+ * {@link ResourceVersioningNamedGraphs} and {@link VersioningMaintenance#moveContentGraph}
+ * accept no content graph under it; any other write to such a graph is not checked.</p>
  */
 public interface VersioningGraphs {
 

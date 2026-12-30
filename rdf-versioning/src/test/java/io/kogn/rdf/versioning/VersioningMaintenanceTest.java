@@ -256,6 +256,15 @@ class VersioningMaintenanceTest {
     }
 
     @Test
+    void anIllTypedLiteralInTheContentGraphIsRejectedBeforeAnyChange() {
+      write(onOld, A, resource(A, "a"));
+      run(tx -> tx.update("INSERT DATA { GRAPH <" + OLD.getIRIString() + "> { <" + B.getIRIString() + "> <"
+          + P.getIRIString() + "> \"abc\"^^<http://www.w3.org/2001/XMLSchema#integer> } }"));
+
+      assertRefusedWithoutChange(OLD, NEW, e -> assertThat(e).isInstanceOf(IllegalArgumentException.class));
+    }
+
+    @Test
     void argumentsNamingNoMoveAreRejected() {
       final IRI reserved = new SimpleIRI(VersioningGraphs.PREFIX + "mine");
       run(tx -> {

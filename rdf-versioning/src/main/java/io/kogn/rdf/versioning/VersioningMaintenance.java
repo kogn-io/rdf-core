@@ -24,8 +24,9 @@ public interface VersioningMaintenance {
    * {@code from} is in {@code to} afterwards, {@code from} is empty, and the
    * {@link VersioningGraphs#CONFIG config graph} records {@code to}.
    *
-   * <p>The whole graph moves, triples written past the library included. Proxy IRIs, blank
-   * nodes, published view, versions, history and revision counters stay as they are, so a
+   * <p>The whole graph moves, triples written past the library included, or none of it: a triple
+   * the data model cannot represent or the backend rejects on reading, as a SPARQL update can
+   * store it, makes the move fail before the first write. Proxy IRIs, blank nodes, published view, versions, history and revision counters stay as they are, so a
    * {@link RevisionToken} from before the move stays valid. The IRI of the graph is not
    * rewritten where it occurs as a term in a triple.</p>
    *
@@ -49,9 +50,9 @@ public interface VersioningMaintenance {
    * to {@code to} commits before it. Every operation of {@link ResourceVersioning} reads the
    * binding, so one that is still open when the move commits fails the same way and has written
    * nothing to the old graph. A write past the library that does not read the binding is not
-   * protected: committing after the move, it leaves its triples in {@code from}. The content graph
-   * is held in memory during the move, and the cost grows with its size; run it while no other
-   * writer is active.</p>
+   * protected: committing after the move, it leaves its triples in {@code from} or, if it writes to
+   * {@code to}, puts them into the new content graph. The content graph is held in memory during
+   * the move, and the cost grows with its size; run it while no other writer is active.</p>
    *
    * @param tx the caller's open transaction; must not be {@code null}
    * @param from the content graph the dataset is bound to; must not be {@code null} and its IRI
@@ -59,9 +60,10 @@ public interface VersioningMaintenance {
    * @param to the new content graph; must not be {@code null} or equal to {@code from}, and its
    *     IRI must not start with {@link VersioningGraphs#PREFIX}
    * @throws ContentGraphMismatchException if the dataset records another content graph than
-   *     {@code from}
+   *     {@code from}, or, written past the library, more than one value
    * @throws IllegalArgumentException if {@code from} equals {@code to}, if one of them is under
-   *     {@link VersioningGraphs#PREFIX}, or if the backend rejects one of them
+   *     {@link VersioningGraphs#PREFIX}, or if the backend rejects one of them or a term stored
+   *     in {@code from}, such as an ill-typed literal
    * @throws IllegalStateException if {@code tx} has already ended, the dataset records no content
    *     graph, {@code to} holds a triple, or {@code from} holds an RDF 1.2 triple term or
    *     directional language string (see {@link DatasetTx#snapshot(IRI)})
