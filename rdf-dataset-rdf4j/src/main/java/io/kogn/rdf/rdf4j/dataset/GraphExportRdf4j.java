@@ -20,11 +20,9 @@ import org.eclipse.rdf4j.model.Statement;
 import org.eclipse.rdf4j.model.Value;
 import org.eclipse.rdf4j.model.ValueFactory;
 import org.eclipse.rdf4j.model.impl.SimpleValueFactory;
-import org.eclipse.rdf4j.model.util.Values;
 import org.eclipse.rdf4j.rio.RDFWriter;
 import org.eclipse.rdf4j.rio.helpers.BasicWriterSettings;
 import org.eclipse.rdf4j.rio.ntriples.NTriplesWriter;
-import org.eclipse.rdf4j.rio.turtle.TurtleUtil;
 import org.eclipse.rdf4j.rio.turtle.TurtleWriter;
 import org.eclipse.rdf4j.rio.turtle.TurtleWriterSettings;
 
@@ -128,35 +126,10 @@ public class GraphExportRdf4j implements GraphExport {
     prefixes.forEach((prefix, namespace) -> {
       Objects.requireNonNull(prefix, "a prefix must not be null");
       Objects.requireNonNull(namespace, () -> "the namespace of prefix '" + prefix + "' must not be null");
-      if (!isValidPrefix(prefix)) {
-        throw new IllegalArgumentException("not a valid prefix name: '" + prefix + "'");
-      }
-      requireAbsoluteIRI(prefix, namespace);
+      Prefixes.requireValid(prefix, namespace);
       byNamespace.putIfAbsent(namespace, prefix);
     });
     return byNamespace;
-  }
-
-  /**
-   * Checks a prefix name against the production {@code PN_PREFIX} of Turtle, or for being empty.
-   * RDF4J's own {@code TurtleUtil.isPN_PREFIX} is not used: it refuses valid names holding a dot
-   * ({@code a.b}) or a character outside the Basic Multilingual Plane.
-   */
-  private static boolean isValidPrefix(final String prefix) {
-    if (prefix.isEmpty()) {
-      return true;
-    }
-    return TurtleUtil.isPN_CHARS_BASE(prefix.codePointAt(0)) && !prefix.endsWith(".")
-        && prefix.codePoints().allMatch(c -> TurtleUtil.isPN_CHARS(c) || c == '.');
-  }
-
-  private static void requireAbsoluteIRI(final String prefix, final String namespace) {
-    try {
-      Values.iri(namespace);
-    } catch (final IllegalArgumentException e) {
-      throw new IllegalArgumentException(
-          "the namespace of prefix '" + prefix + "' is not an absolute IRI: '" + namespace + "'", e);
-    }
   }
 
   /** Creates the RDF4J writer of one format. */

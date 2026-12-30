@@ -66,7 +66,7 @@ over the data model rather than a call into a store (ADR-0014).
 | Module | Artifact | Role |
 |---|---|---|
 | `rdf-terms` | `io.kogn.rdf:rdf-terms` | The RDF data model: term interfaces (`IRI`, `BlankNode`, `Literal`, `RDFTerm`), the graph family (`Triple`, `ReadableGraph`, `Graph`, `RDFList`), the `RDF` factory and standard-vocabulary constants. Deliberately dependency-free. |
-| `rdf-dataset` | `io.kogn.rdf:rdf-dataset` | Technology-neutral dataset content ports: `GraphStore`, `SparqlQuery`, `SparqlUpdate`, `DatasetExport` (with `RdfFormat`), `GraphImport`, `GraphExport`, `DatasetTransactor`/`DatasetTx` (and `BindingSet`). Interfaces only — no backend, and no presumption that the library hosts the store. |
+| `rdf-dataset` | `io.kogn.rdf:rdf-dataset` | Technology-neutral dataset content ports: `GraphStore`, `SparqlQuery`, `SparqlUpdate`, `DatasetExport` (with `RdfFormat`), `GraphImport`, `PrefixedGraphImport`, `GraphExport`, `DatasetTransactor`/`DatasetTx` (and `BindingSet`). Interfaces only — no backend, and no presumption that the library hosts the store. |
 | `rdf-dataset-rdf4j` | `io.kogn.rdf:rdf-dataset-rdf4j` | RDF4J implementation of the content ports — store-agnostic wrappers over a caller-supplied `Repository` (the Turtle import and the graph export need none). No RDF4J type appears in a public signature, except the caller-supplied `Repository` the dataset wrappers take by design and the `internal` package ([ADR-0026](docs/adr/0026-rdf4j-adapter-public-surface.md)). |
 | `rdf-dataset-hosting` | `io.kogn.rdf:rdf-dataset-hosting` | Multi-tenant dataset hosting port: `DatasetLifecycle` with `DatasetHandle`, `DatasetId`, `DatasetStoreConfig` and `DatasetStoreLockedException` (a dataset whose store another owner holds locked); `DatasetMaintenance` for the deletion leftover of a failed delete or an interrupted creation. Depends on `rdf-dataset` for the content-port types a handle exposes. Interfaces only — no backend. |
 | `rdf-dataset-hosting-rdf4j` | `io.kogn.rdf:rdf-dataset-hosting-rdf4j` | RDF4J implementation of the hosting port. Builds and owns `MemoryStore`/`NativeStore` repositories and composes the `rdf-dataset-rdf4j` wrappers behind leased handles. |
@@ -207,6 +207,14 @@ concern:
   no partial graph is handed out. Turtle only for
   now; a further format is meant to arrive as a further operation, and a quad
   format (TriG, N-Quads) needs a result other than a single `Graph`.
+- **`PrefixedGraphImport`** — `GraphImport` for a caller that also needs the
+  prefixes the document declares: one pass returns a `PrefixedGraph`, the graph
+  and a map from prefix to namespace, in the form `GraphExport` takes. The last
+  declaration of a prefix counts, a relative namespace is resolved against the
+  base in force where it is declared, and a declaration `GraphExport` would
+  refuse fails the import. It is a port of its own, not an operation of
+  `GraphImport`: an existing implementation of that port could only refuse it at
+  run time.
 - **`GraphExport`** — the way back: an in-memory `ReadableGraph` (a snapshot, a
   `CONSTRUCT` result, a slice of one resource) as a document to a byte stream. It
   touches no store. The format is a media type out of the implementation's
@@ -336,8 +344,10 @@ public member names an RDF4J type:
   `GraphStoreRdf4j#add` applies (`RDF4JConverters.toRDF4JValue`, RDF4J's
   validating literal creation). It adds each statement to the result as it is
   reported, rejecting an RDF 1.2 term with the same check the read paths use. The
-  result is a backend-free `SimpleGraph`, so it carries no RDF4J type. Both
-  forms of `readTurtle` share this one path; the form without a base hands the
+  result is a backend-free `SimpleGraph`, so it carries no RDF4J type. It
+  implements `PrefixedGraphImport` too, checking each prefix declaration by the
+  rule `GraphExportRdf4j` applies, because RDF4J's parser does not check prefix
+  names. All operations share this one path; a form without a base hands the
   parser no base at all (`null`, not an empty string), and the parser then
   refuses a relative reference no absolute `@base` resolves as a fatal error
   with its line.

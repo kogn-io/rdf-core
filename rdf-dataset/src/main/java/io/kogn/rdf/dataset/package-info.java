@@ -14,6 +14,8 @@
  *       formats (read; not part of the transactional unit of work, see ADR-0013)</li>
  *   <li>{@link io.kogn.rdf.dataset.GraphImport} — parsing of a Turtle document from a byte
  *       stream into a new {@link io.kogn.rdf.terms.Graph}; touches no store</li>
+ *   <li>{@link io.kogn.rdf.dataset.PrefixedGraphImport} — the same, together with the prefixes the
+ *       document declares, as a {@link io.kogn.rdf.dataset.PrefixedGraph}</li>
  *   <li>{@link io.kogn.rdf.dataset.GraphExport} — writing of an in-memory
  *       {@link io.kogn.rdf.terms.ReadableGraph} as a document to a byte stream, in a format
  *       chosen by media type; touches no store</li>

@@ -9,7 +9,8 @@
  *   <li>{@link io.kogn.rdf.rdf4j.dataset.SparqlUpdateRdf4j} - SPARQL UPDATE</li>
  *   <li>{@link io.kogn.rdf.rdf4j.dataset.DatasetTransactorRdf4j} - atomic unit-of-work</li>
  *   <li>{@link io.kogn.rdf.rdf4j.dataset.DatasetExportRdf4j} - serialize the dataset or one named graph</li>
- *   <li>{@link io.kogn.rdf.rdf4j.dataset.GraphImportRdf4j} - parse a Turtle document into a graph</li>
+ *   <li>{@link io.kogn.rdf.rdf4j.dataset.GraphImportRdf4j} - parse a Turtle document into a graph, with
+ *       its prefixes if asked for</li>
  *   <li>{@link io.kogn.rdf.rdf4j.dataset.GraphExportRdf4j} - write a graph as a Turtle or N-Triples document</li>
  * </ul>
  *
