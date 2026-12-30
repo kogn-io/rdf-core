@@ -23,8 +23,8 @@ import io.kogn.rdf.terms.ReadableGraph;
  * }</pre>
  *
  * <p><strong>The format is a media type.</strong> {@link GraphImport} names its format in the
- * method, because what can be read differs per format in more than the syntax: Turtle needs a
- * base IRI, a format with graph names a different result. Writing one graph takes the same
+ * method, because what can be read differs per format in more than the syntax: a Turtle document
+ * may need a base IRI from outside, a format with graph names needs a different result. Writing one graph takes the same
  * arguments whatever the format, so here it is a parameter, and a further format needs no new
  * operation. It is not an {@link RdfFormat}: that enum is the closed set of formats
  * {@link DatasetExport} promises, over which callers may switch exhaustively, while the formats
@@ -40,8 +40,9 @@ import io.kogn.rdf.terms.ReadableGraph;
  *
  * <p><strong>As strict as the store.</strong> An IRI or literal is accepted only if
  * {@link GraphStore#add(io.kogn.rdf.terms.IRI, ReadableGraph)} of the same implementation would
- * accept it, so an ill-typed literal such as {@code "abc"^^xsd:integer} is refused. So is a term
- * holding an unpaired surrogate, which no encoding of the document can represent.</p>
+ * accept it, so an ill-typed literal such as {@code "abc"^^xsd:integer} is refused. So is
+ * an IRI or literal holding an unpaired surrogate, which no encoding of the document can
+ * represent. The identifier of a blank node is not checked, as it is not written.</p>
  *
  * <p><strong>Refused before the first byte, or failed on the way.</strong> Every argument,
  * including each term of the graph, is checked before anything is written, so a refused call

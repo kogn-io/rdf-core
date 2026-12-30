@@ -215,8 +215,8 @@ concern:
   exhaustively. A graph has no prefixes, so the caller passes them; they shorten
   the document and never change its triples. A literal keeps its lexical form,
   distinct blank nodes stay distinct whatever their identifiers, so the document
-  reads back as an isomorphic graph. An IRI or literal the store would refuse, an
-  unpaired surrogate, an invalid prefix or an unknown media type is an
+  reads back as an isomorphic graph. An IRI or literal the store would refuse or
+  that holds an unpaired surrogate, an invalid prefix or an unknown media type is an
   `IllegalArgumentException` before the first byte. The stream stays the caller's,
   and a failure while writing is an `RdfExportException`, as for `DatasetExport`.
 - **`DatasetTransactor`** / **`DatasetTx`** — an atomic, all-or-nothing
@@ -352,9 +352,9 @@ public member names an RDF4J type:
   Turtle grammar here and handed to a subclass of `TurtleWriter`, since the
   writer itself renames valid names such as `a.b`.
 - Foreign term implementations are accepted throughout via `RDF4JConverters`:
-  with RDF4J's validating value factory for the stores and `RDF4JGraph.add`, and
-  with the plain one, checking only what the `RDF` contract names, for
-  `RDF4JFactory` and for lookups and removals in an `RDF4JGraph`,
+  with RDF4J's validating value factory for the stores, `GraphExportRdf4j` and
+  `RDF4JGraph.add`, and with the plain one, checking only what the `RDF` contract
+  names, for `RDF4JFactory` and for lookups and removals in an `RDF4JGraph`,
   so the adapter is a genuine portability layer rather than an RDF4J-only island
   ([ADR-0004](docs/adr/0004-converter-based-interop.md)).
 
