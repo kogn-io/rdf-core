@@ -34,6 +34,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
@@ -1061,6 +1062,114 @@ class DatasetLifecycleRdf4jTest {
         assertThat(ds.graphStore()).isNotSameAs(firstStore);
         assertThat(ds.sparqlQuery().ask(ASK_GRAPH)).isTrue();
       }
+    }
+
+    /** A persistent lifecycle whose store teardown takes place, but reports {@code failure} the first time. */
+    private DatasetLifecycleRdf4j teardownFailingOnce(final DatasetStorage storage, final Error failure,
+        final BiConsumer<DatasetId, GraphStore> onCreate) {
+      final AtomicBoolean failNext = new AtomicBoolean(true);
+      lifecycle = new DatasetLifecycleRdf4j(new DatasetStoreConfig(Persistence.PERSISTENT), storage,
+          DatasetLifecycleRdf4j.DEFAULT_INDEX_SPEC, onCreate, repository -> {
+            DatasetLifecycleRdf4j.shutDownIfInitialized(repository);
+            if (failNext.compareAndSet(true, false)) {
+              throw failure;
+            }
+          });
+      return lifecycle;
+    }
+
+    private void assertUsable(final DatasetLifecycleRdf4j lc, final DatasetId id) {
+      try (DatasetHandle ds = lc.acquire(id)) {
+        ds.graphStore().add(GRAPH, singleTriple());
+        assertThat(ds.sparqlQuery().ask(ASK_GRAPH)).isTrue();
+      }
+    }
+
+    @Test
+    @DisplayName("an Error of the store teardown drops the cache entry as well: shutDown, delete, shutDownAll")
+    void teardownRaisesError_dropsCacheEntryAndSurfacesIt() {
+      final DatasetId id = new DatasetId("teardown-error");
+      final Map<String, Consumer<DatasetLifecycleRdf4j>> calls = Map.of("shutDown", lc -> lc.shutDown(id), "delete",
+          lc -> lc.delete(id), "shutDownAll", DatasetLifecycleRdf4j::shutDownAll);
+      calls.forEach((name, call) -> {
+        final Error failure = new StackOverflowError("simulated");
+        final DatasetLifecycleRdf4j lc = teardownFailingOnce(new DatasetStorage(tmp.resolve(name)), failure, null);
+        lc.acquire(id).close();
+
+        assertThatThrownBy(() -> call.accept(lc)).as(name).isSameAs(failure);
+
+        assertUsable(lc, id); // not the dead store
+        lc.shutDownAll();
+      });
+    }
+
+    @Test
+    @DisplayName("shutDownAll goes on after an Error of one store and shuts the others down")
+    void shutDownAll_teardownRaisesError_attemptsEveryStore() {
+      final Error failure = new StackOverflowError("simulated");
+      final List<Repository> tornDown = new ArrayList<>();
+      final DatasetLifecycleRdf4j lc = new DatasetLifecycleRdf4j(new DatasetStoreConfig(Persistence.PERSISTENT),
+          new DatasetStorage(tmp.resolve("stores")), DatasetLifecycleRdf4j.DEFAULT_INDEX_SPEC, null, repository -> {
+            DatasetLifecycleRdf4j.shutDownIfInitialized(repository);
+            tornDown.add(repository);
+            throw failure; // the same instance every time, as the JVM may do for an OutOfMemoryError
+          });
+      lc.acquire(new DatasetId("one")).close();
+      lc.acquire(new DatasetId("two")).close();
+
+      assertThatThrownBy(lc::shutDownAll).isSameAs(failure);
+
+      assertThat(tornDown).hasSize(2).noneMatch(Repository::isInitialized);
+    }
+
+    @Test
+    @DisplayName("an Error of the teardown during a rollback neither hides the hook's failure nor keeps the storage")
+    void onCreate_throws_rollbackTeardownRaisesError_stillRollsBack() {
+      final Path root = tmp.resolve("stores");
+      final DatasetId id = new DatasetId("rollback-error");
+      final IllegalStateException seedFailure = new IllegalStateException("boom");
+      final Error failure = new StackOverflowError("simulated");
+      final AtomicBoolean firstSeed = new AtomicBoolean(true);
+      final DatasetLifecycleRdf4j lc = teardownFailingOnce(new DatasetStorage(root), failure, (created, graphStore) -> {
+        if (firstSeed.getAndSet(false)) {
+          throw seedFailure;
+        }
+      });
+
+      assertThatThrownBy(() -> lc.acquire(id)).isSameAs(seedFailure)
+          .satisfies(thrown -> assertThat(thrown.getSuppressed()).containsExactly(failure));
+
+      assertThat(root).isEmptyDirectory();
+      assertUsable(lc, id);
+    }
+
+    @Test
+    @DisplayName("a delete that ends in an Error leaves a deletion leftover, even if its marker is not there")
+    void delete_walkRaisesError_leavesALeftover() {
+      final Path root = tmp.resolve("stores");
+      final DatasetId id = new DatasetId("walk-error");
+      final Error failure = new StackOverflowError("simulated");
+      final AtomicBoolean failing = new AtomicBoolean(true);
+      final DatasetLifecycleRdf4j lc = new DatasetLifecycleRdf4j(new DatasetStoreConfig(Persistence.PERSISTENT),
+          new DatasetStorage(root) {
+            @Override
+            void deleteDirectory(final DatasetId toDelete) {
+              if (failing.get()) {
+                // as if the marker could not have been written
+                assertThat(directoryOf(toDelete).toPath().resolve(".deleting").toFile().delete()).isTrue();
+                throw failure;
+              }
+              super.deleteDirectory(toDelete);
+            }
+          }, DatasetLifecycleRdf4j.DEFAULT_INDEX_SPEC, null, DatasetLifecycleRdf4j::shutDownIfInitialized);
+      lifecycle = lc;
+      lc.acquire(id).close();
+
+      assertThatThrownBy(() -> lc.delete(id)).isSameAs(failure);
+
+      assertThat(lc.listDeletionLeftovers()).containsExactly(id);
+      failing.set(false);
+      assertThat(lc.clearDeletionLeftover(id)).isEqualTo(DatasetCleanupOutcome.CLEARED);
     }
 
     @Test

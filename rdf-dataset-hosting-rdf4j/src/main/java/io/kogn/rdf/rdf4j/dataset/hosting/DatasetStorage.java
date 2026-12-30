@@ -359,7 +359,8 @@ class DatasetStorage {
    * @param id the dataset id
    * @throws DatasetStoreLockedException if another owner of the storage is creating the dataset
    * @throws UndeterminableLockException if it cannot be determined whether one is
-   * @throws RuntimeException the failure of the walk, after the id has been marked
+   * @throws RuntimeException the failure of the walk, after the id has been marked; an {@link Error} is
+   *     passed on in the same way
    */
   void deleteOrMarkDeletionLeftover(final DatasetId id) {
     final Path dir = directoryOf(id).toPath();
@@ -374,7 +375,7 @@ class DatasetStorage {
       deleteDirectory(id);
     } catch (final DatasetStoreLockedException | UndeterminableLockException e) {
       throw e; // not a failed delete: the dataset is, or may be, another owner's
-    } catch (final RuntimeException e) {
+    } catch (final RuntimeException | Error e) {
       inProcessDeletionLeftovers.add(id);
       log.error("Deleting the storage of dataset {} failed; the identifier is marked as carrying a deletion leftover,"
           + " regardless of how far the on-disk teardown got. It cannot be acquired until the leftover is"
