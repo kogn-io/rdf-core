@@ -4,11 +4,12 @@
 package io.kogn.rdf.dataset;
 
 /**
- * Signals that a dataset could not be serialized to the caller's stream.
+ * Signals that a dataset or a graph could not be serialized to the caller's stream.
  *
- * <p>Thrown by {@link DatasetExport} when writing fails — a broken pipe, a full disk, a
- * closed stream, or a serializer refusing what it was handed — or when the open store fails
- * while its statements are being read. Export is a read, so either way the data is unaffected: a
+ * <p>Thrown by {@link DatasetExport} and {@link GraphExport} when writing fails — a broken pipe,
+ * a full disk, a closed stream, or a serializer refusing what it was handed — and by
+ * {@link DatasetExport} also when the open store fails while its statements are being read.
+ * Export is a read, so either way the data is unaffected: a
  * failure here says only that the document did not reach its destination in full. A store that
  * cannot be opened at all, for instance because it is shut down, is a
  * {@link DatasetStorageException} instead; nothing has been written to the stream then.</p>

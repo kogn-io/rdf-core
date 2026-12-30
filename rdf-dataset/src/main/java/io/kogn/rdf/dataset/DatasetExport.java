@@ -23,7 +23,7 @@ import io.kogn.rdf.terms.IRI;
  * would make an unbounded, caller-paced I/O operation part of an atomic unit of work whose
  * conflict surface is the entire store. A caller who needs a serialized snapshot that is atomic
  * with its other work can take one inside a transaction with {@link DatasetTx#snapshot(IRI)} and
- * serialize the returned graph afterwards. See ADR-0013.</p>
+ * serialize the returned graph afterwards with {@link GraphExport}. See ADR-0013.</p>
  *
  * <p><strong>Literals stay as they are.</strong> In every format a literal keeps its lexical form
  * and its datatype: {@code "042"^^xsd:integer} is not written as {@code 42}, and two literals that

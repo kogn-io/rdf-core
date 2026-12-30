@@ -66,8 +66,8 @@ over the data model rather than a call into a store (ADR-0014).
 | Module | Artifact | Role |
 |---|---|---|
 | `rdf-terms` | `io.kogn.rdf:rdf-terms` | The RDF data model: term interfaces (`IRI`, `BlankNode`, `Literal`, `RDFTerm`), the graph family (`Triple`, `ReadableGraph`, `Graph`, `RDFList`), the `RDF` factory and standard-vocabulary constants. Deliberately dependency-free. |
-| `rdf-dataset` | `io.kogn.rdf:rdf-dataset` | Technology-neutral dataset content ports: `GraphStore`, `SparqlQuery`, `SparqlUpdate`, `DatasetExport` (with `RdfFormat`), `GraphImport`, `DatasetTransactor`/`DatasetTx` (and `BindingSet`). Interfaces only — no backend, and no presumption that the library hosts the store. |
-| `rdf-dataset-rdf4j` | `io.kogn.rdf:rdf-dataset-rdf4j` | RDF4J implementation of the content ports — store-agnostic wrappers over a caller-supplied `Repository` (the Turtle import needs none). No RDF4J type appears in a public signature, except the caller-supplied `Repository` the dataset wrappers take by design and the `internal` package ([ADR-0026](docs/adr/0026-rdf4j-adapter-public-surface.md)). |
+| `rdf-dataset` | `io.kogn.rdf:rdf-dataset` | Technology-neutral dataset content ports: `GraphStore`, `SparqlQuery`, `SparqlUpdate`, `DatasetExport` (with `RdfFormat`), `GraphImport`, `GraphExport`, `DatasetTransactor`/`DatasetTx` (and `BindingSet`). Interfaces only — no backend, and no presumption that the library hosts the store. |
+| `rdf-dataset-rdf4j` | `io.kogn.rdf:rdf-dataset-rdf4j` | RDF4J implementation of the content ports — store-agnostic wrappers over a caller-supplied `Repository` (the Turtle import and the graph export need none). No RDF4J type appears in a public signature, except the caller-supplied `Repository` the dataset wrappers take by design and the `internal` package ([ADR-0026](docs/adr/0026-rdf4j-adapter-public-surface.md)). |
 | `rdf-dataset-hosting` | `io.kogn.rdf:rdf-dataset-hosting` | Multi-tenant dataset hosting port: `DatasetLifecycle` with `DatasetHandle`, `DatasetId`, `DatasetStoreConfig` and `DatasetStoreLockedException` (a dataset whose store another owner holds locked); `DatasetMaintenance` for the deletion leftover of a failed delete or an interrupted creation. Depends on `rdf-dataset` for the content-port types a handle exposes. Interfaces only — no backend. |
 | `rdf-dataset-hosting-rdf4j` | `io.kogn.rdf:rdf-dataset-hosting-rdf4j` | RDF4J implementation of the hosting port. Builds and owns `MemoryStore`/`NativeStore` repositories and composes the `rdf-dataset-rdf4j` wrappers behind leased handles. |
 | `rdf-shacl` | `io.kogn.rdf:rdf-shacl` | Technology-neutral SHACL validation port: `ShaclValidation.validate(data, shapes, options)` over `ReadableGraph`, returning `ShaclReport`/`ShaclResult`/`ShaclMessage`/`Severity` plus `ValidationOptions`. Interfaces and value objects only — no backend, and no dependency on the dataset ports. |
@@ -184,7 +184,7 @@ concern:
   span while observing the whole store, and a dump cannot act as the
   optimistic-concurrency guard that price buys. For a snapshot atomic with other
   work, take `DatasetTx#snapshot(IRI)` inside the transaction and serialize it
-  afterwards.
+  afterwards with `GraphExport`.
 - **`GraphImport`** — the reading direction for a single document: a Turtle
   document from a byte stream into a new, caller-owned `Graph`, resolving
   relative references against an absolute base IRI. A second form takes no base
@@ -207,6 +207,18 @@ concern:
   no partial graph is handed out. Turtle only for
   now; a further format is meant to arrive as a further operation, and a quad
   format (TriG, N-Quads) needs a result other than a single `Graph`.
+- **`GraphExport`** — the way back: an in-memory `ReadableGraph` (a snapshot, a
+  `CONSTRUCT` result, a slice of one resource) as a document to a byte stream. It
+  touches no store. The format is a media type out of the implementation's
+  `mediaTypes()`, always including `text/turtle`, and not an `RdfFormat`: that enum
+  is the closed list `DatasetExport` promises, over which callers may switch
+  exhaustively. A graph has no prefixes, so the caller passes them; they shorten
+  the document and never change its triples. A literal keeps its lexical form,
+  distinct blank nodes stay distinct whatever their identifiers, so the document
+  reads back as an isomorphic graph. An IRI or literal the store would refuse, an
+  unpaired surrogate, an invalid prefix or an unknown media type is an
+  `IllegalArgumentException` before the first byte. The stream stays the caller's,
+  and a failure while writing is an `RdfExportException`, as for `DatasetExport`.
 - **`DatasetTransactor`** / **`DatasetTx`** — an atomic, all-or-nothing
   unit-of-work (`inTransaction(work)`; roll back on any `RuntimeException` or
   `Error` the work throws — the adapter catches `Throwable` itself rather than
@@ -313,9 +325,10 @@ public member names an RDF4J type:
   TriG writers' abbreviation of numbers and booleans is switched off, because it
   normalizes them and a literal has to keep its lexical form. The four
   writers that serve `RdfFormat` are resolved through `Rio`'s `ServiceLoader`
-  registry. Their modules are runtime dependencies, except `rdf4j-rio-turtle`: it
-  is a compile dependency, for that setting and for `GraphImportRdf4j` (below).
-- `GraphImportRdf4j` is the one class here without a `Repository`: it runs a
+  registry. Their modules are runtime dependencies, except `rdf4j-rio-turtle`
+  and `rdf4j-rio-ntriples`: they are compile dependencies, the first for that setting
+  and for `GraphImportRdf4j` (below), both for `GraphExportRdf4j` (below).
+- `GraphImportRdf4j` needs no `Repository`: it runs a
   subclass of RDF4J's `TurtleParser` (so `rdf4j-rio-turtle` is a compile
   dependency) that refuses directional language strings and a tagless
   `rdf:langString` before RDF4J rewrites them to `xsd:string`, and refuses a
@@ -328,6 +341,16 @@ public member names an RDF4J type:
   parser no base at all (`null`, not an empty string), and the parser then
   refuses a relative reference no absolute `@base` resolves as a fatal error
   with its line.
+- `GraphExportRdf4j` needs no `Repository` either. It writes Turtle and N-Triples
+  with RDF4J's writers, created directly from a fixed list instead of looked up in
+  `Rio`'s registry, so the formats on offer do not depend on the caller's
+  classpath. The graph is read once and converted completely before the writer is
+  created, IRIs and literals through the conversion `GraphStoreRdf4j#add` applies;
+  that is what lets it refuse a term before the first byte. Blank nodes get labels
+  of its own (`b0`, `b1`, …), because RDF4J's writers map different identifiers to
+  one label (`a b` and `a20b` to `_:a20b`). Prefixes are checked against the
+  Turtle grammar here and handed to a subclass of `TurtleWriter`, since the
+  writer itself renames valid names such as `a.b`.
 - Foreign term implementations are accepted throughout via `RDF4JConverters`:
   with RDF4J's validating value factory for the stores and `RDF4JGraph.add`, and
   with the plain one, checking only what the `RDF` contract names, for
