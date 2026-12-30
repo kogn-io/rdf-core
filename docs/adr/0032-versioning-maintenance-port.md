@@ -50,9 +50,11 @@ replaces, so one still open when the move commits fails.
   graph and are untouched; revision tokens stay valid across a move.
 - Instances bound to the old IRI fail from the commit on. Queries that name the
   old graph are the application's to change.
-- A write past the library that commits after the move and does not read the
-  binding leaves its triples in the old graph or, if it writes to the target,
-  adds them to the new content graph; the library cannot see it.
+- A write past the library that does not read the binding and commits after the
+  move takes effect on the moved dataset, and the library cannot see it: triples
+  added to the old graph stay behind, triples added to the target join the
+  content graph, and a clear of the target removes the content just moved. The
+  move is to run while no other writer is active.
 - A triple the backend rejects on reading, or one outside RDF 1.1, as a SPARQL
   update can store it, blocks the move until it is removed.
 - The content graph is held in memory during the move. That is accepted for a
