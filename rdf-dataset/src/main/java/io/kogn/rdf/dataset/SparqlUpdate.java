@@ -53,8 +53,10 @@ import io.kogn.rdf.terms.RDFTerm;
  * RDF 1.2 triple term or directional language string (see {@link io.kogn.rdf.terms}) depends on
  * the store. One that this library's hosting adapter builds ({@code rdf-dataset-hosting-rdf4j})
  * refuses it: the update fails with a {@link SparqlEvaluationException}, even where it is marked
- * {@code SILENT}. A store the caller supplies is not checked, and keeping it within the data model
- * is the caller's responsibility. Reading such content back through
+ * {@code SILENT}. It also refuses a literal whose language tag ends in {@code --ltr} or
+ * {@code --rtl}, as {@code STRLANG("x", "en--ltr")} creates one, because RDF4J's persistent store
+ * reads it back as a directional language string. A store the caller supplies is not checked, and
+ * keeping it within the data model is the caller's responsibility. Reading such content back through
  * {@link GraphStore#snapshot(io.kogn.rdf.terms.IRI)}, {@link DatasetTx#match} or
  * {@link SparqlQuery} fails with an {@link IllegalStateException};
  * {@link DatasetExport} writes it out as it is. An update can also remove it again, by naming it
@@ -62,9 +64,9 @@ import io.kogn.rdf.terms.RDFTerm;
  *
  * <p><strong>Terms the backend rejects on write.</strong> An update is not held to the checks of
  * {@link GraphStore#add}. On the RDF4J backend, in a hosted store too, it stores an ill-typed
- * literal, an invalid language tag or an IRI with a space. {@link GraphStore#snapshot},
- * {@link DatasetTx#match} and {@link SparqlQuery#construct} then fail with an
- * {@link IllegalStateException} that names the term, while {@link SparqlQuery#select} returns it.
+ * literal, an invalid language tag (but for the endings named above) or an IRI with a space.
+ * {@link GraphStore#snapshot}, {@link DatasetTx#match} and {@link SparqlQuery#construct} then fail
+ * with an {@link IllegalStateException} that names the term, while {@link SparqlQuery#select} returns it.
  * A {@code DELETE WHERE} whose pattern matches the triple removes it; {@code DELETE DATA} cannot
  * name every such term, an IRI with a space for one.</p>
  *

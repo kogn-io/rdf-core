@@ -4,6 +4,7 @@
 package io.kogn.rdf.rdf4j.dataset.hosting;
 
 import org.eclipse.rdf4j.model.IRI;
+import org.eclipse.rdf4j.model.Literal;
 import org.eclipse.rdf4j.model.Resource;
 import org.eclipse.rdf4j.model.Value;
 import org.eclipse.rdf4j.sail.Sail;
@@ -26,6 +27,13 @@ import io.kogn.rdf.rdf4j.internal.RDF4JConverters;
  * connection would be bypassed by a prepared update. The object is the only position to check:
  * neither term is a {@link Resource}, and a triple term nested in another is the object of a
  * triple term itself.</p>
+ *
+ * <p>A literal without a base direction whose language tag ends in {@code --ltr} or {@code --rtl}
+ * counts as directional; {@code STRLANG("x", "en--ltr")} creates one. A {@code NativeStore} keeps
+ * language and direction in one string and splits it on exactly these endings, so it reads the
+ * literal back as directional. A {@code MemoryStore} does not; it is held to the same rule so that
+ * both kinds of dataset take in the same content. RDF4J compares the ending case-sensitively, and
+ * so does this check: {@code en--LTR} is an invalid language tag like any other.</p>
  *
  * <p>Only adding is checked. A store that already holds such content opens, exports it and
  * removes it as before.</p>
@@ -73,6 +81,16 @@ final class RDF11Sail extends SailWrapper {
 
     private static void requireRDF11(final IRI predicate, final Value object) {
       RDF4JConverters.requireRDF11Term(object, "object of " + predicate);
+      if (object instanceof Literal literal) {
+        literal.getLanguage().filter(RDF11Connection::endsInBaseDirection).ifPresent(tag -> {
+          throw new IllegalStateException("RDF 1.2 directional language string is not supported by the port data model"
+              + " (object of " + predicate + ", language tag \"" + tag + "\")");
+        });
+      }
+    }
+
+    private static boolean endsInBaseDirection(final String languageTag) {
+      return languageTag.endsWith(Literal.LTR_SUFFIX) || languageTag.endsWith(Literal.RTL_SUFFIX);
     }
 
     /**

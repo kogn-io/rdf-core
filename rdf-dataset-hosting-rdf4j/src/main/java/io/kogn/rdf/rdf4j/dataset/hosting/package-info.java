@@ -26,6 +26,11 @@
  * of work back, and a caller that catches it there and lets the transaction commit keeps what the
  * update wrote before the refusal, as with any other failed update.</p>
  *
+ * <p>A literal whose language tag ends in {@code --ltr} or {@code --rtl}, as
+ * {@code STRLANG("x", "en--ltr")} creates one, is refused as a directional language string, because
+ * a {@code NativeStore} reads it back as one. The endings count in lower case only, as in
+ * RDF4J.</p>
+ *
  * <p>Only adding is refused. A persistent dataset that already holds such content opens; the
  * content can be exported and removed ({@code DELETE}, {@code CLEAR},
  * {@link io.kogn.rdf.dataset.GraphStore#clear}), while reading it into the data model fails with an

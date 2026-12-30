@@ -50,7 +50,10 @@ import io.kogn.rdf.rdf4j.dataset.DatasetExportRdf4j;
 import io.kogn.rdf.rdf4j.dataset.DatasetTransactorRdf4j;
 import io.kogn.rdf.rdf4j.dataset.GraphStoreRdf4j;
 import io.kogn.rdf.rdf4j.dataset.SparqlUpdateRdf4j;
+import io.kogn.rdf.terms.Graph;
 import io.kogn.rdf.terms.IRI;
+import io.kogn.rdf.terms.SimpleGraph;
+import io.kogn.rdf.terms.SimpleRdf;
 
 /**
  * A store the hosting adapter builds refuses the RDF 1.2 terms the port data model cannot represent
@@ -347,6 +350,108 @@ class RDF11SailTest {
 
       assertThatThrownBy(() -> dataset.graphStore().snapshot(GRAPH)).isExactlyInstanceOf(IllegalStateException.class)
           .hasMessageContaining("\"abc\"^^");
+      assertThat(dataset.sparqlQuery().select("SELECT ?o { GRAPH ?g { ?s ?p ?o } }")).hasSize(1);
+    }
+  }
+
+  /** Language tags RDF4J's NativeStore reads back as a language and a base direction, on both stores. */
+  static Stream<Arguments> suffixedTags() {
+    return Stream.of(Store.values())
+        .flatMap(store -> Stream.of("en--ltr", "en--rtl", "EN--ltr", "--ltr").map(tag -> Arguments.of(store, tag)));
+  }
+
+  /** Without the tag that is a direction alone, which a NativeStore stores but cannot read back. */
+  static Stream<Arguments> readableSuffixedTags() {
+    return suffixedTags().filter(arguments -> !"--ltr".equals(arguments.get()[1]));
+  }
+
+  private static String insertWithTag(final String tag, final String graph) {
+    return "INSERT { GRAPH <" + EX + graph + "> { <" + EX + "s> <" + EX + "p> ?o } } WHERE { BIND(STRLANG(\"x\", \""
+        + tag + "\") AS ?o) }";
+  }
+
+  @ParameterizedTest(name = "{1} on {0}")
+  @MethodSource("suffixedTags")
+  @DisplayName("a language tag that ends in a base direction is rejected like the directional language string it is read back as")
+  void languageTagWithDirectionIsRejected(final Store kind, final String tag) {
+    open(kind);
+
+    assertThatThrownBy(() -> update(insertWithTag(tag, "g"))).isExactlyInstanceOf(SparqlEvaluationException.class)
+        .hasMessageContaining("RDF 1.2 directional language string")
+        .hasMessageContaining(tag);
+    assertThatThrownBy(() -> new DatasetTransactorRdf4j(repository).inTransaction(tx -> {
+      tx.update("INSERT DATA { GRAPH <" + EX + "g> { <" + EX + "earlier> <" + EX + "p> 1 } }");
+      tx.update(insertWithTag(tag, "g"));
+      return null;
+    })).isExactlyInstanceOf(SparqlEvaluationException.class)
+        .hasMessageContaining("RDF 1.2 directional language string");
+
+    assertOnlyPresentContent();
+  }
+
+  @ParameterizedTest(name = "{1} on {0}")
+  @MethodSource("suffixedTags")
+  @DisplayName("a language tag that ends in a base direction is rejected through the repository connection")
+  void repositoryAddOfLanguageTagWithDirectionIsRejected(final Store kind, final String tag) {
+    open(kind);
+    final Statement statement = VALUES.createStatement(VALUES.createIRI(EX + "s"), VALUES.createIRI(EX + "p"),
+        VALUES.createLiteral("x", tag), VALUES.createIRI(EX + "g"));
+
+    try (RepositoryConnection conn = repository.getConnection()) {
+      assertThatThrownBy(() -> conn.add(statement)).hasMessageContaining("directional language string");
+      assertThatThrownBy(() -> conn.add(List.of(statement))).hasMessageContaining("directional language string");
+    }
+
+    assertOnlyPresentContent();
+  }
+
+  @ParameterizedTest(name = "{1} on {0}")
+  @MethodSource("readableSuffixedTags")
+  @DisplayName("a language tag with a base direction stored earlier is not copied, and can be removed")
+  void legacyLanguageTagWithDirection(final Store kind, final String tag) {
+    open(kind);
+    Repositories.consume(new SailRepository(store), conn -> conn.prepareUpdate(insertWithTag(tag, "legacy")).execute());
+
+    assertThatThrownBy(() -> update("COPY SILENT <" + EX + "legacy> TO <" + EX + "g>"))
+        .isExactlyInstanceOf(SparqlEvaluationException.class)
+        .hasMessageContaining("directional language string");
+    assertOnlyPresentContent();
+    assertThat(count(LEGACY)).isEqualTo(1L);
+
+    update("DELETE WHERE { GRAPH <" + EX + "legacy> { ?s ?p ?o } }");
+    assertThat(count(LEGACY)).isZero();
+  }
+
+  @ParameterizedTest(name = "{1} on {0}")
+  @MethodSource("suffixedTags")
+  @DisplayName("the graph operations of a hosted dataset refuse such a tag as an invalid one, before the store sees it")
+  void graphOperationsRefuseLanguageTagWithDirection(final Store kind, final String tag) {
+    lifecycle = new DatasetLifecycleRdf4j(new DatasetStoreConfig(kind.persistence), tmp.resolve("hosted"));
+    final Graph graph = new SimpleGraph();
+    graph.add(new SimpleRdf().createTriple(RDF4JIRI.of(EX + "s"), RDF4JIRI.of(EX + "p"),
+        new SimpleRdf().createLiteral("x", tag)));
+    try (DatasetHandle dataset = lifecycle.acquire(new DatasetId("d"))) {
+      assertThatThrownBy(() -> dataset.graphStore().add(GRAPH, graph))
+          .isExactlyInstanceOf(IllegalArgumentException.class);
+      assertThatThrownBy(() -> dataset.transactor().inTransaction(tx -> {
+        tx.add(GRAPH, graph);
+        return null;
+      })).isExactlyInstanceOf(IllegalArgumentException.class);
+
+      assertThat(dataset.graphStore().count()).isZero();
+    }
+  }
+
+  @ParameterizedTest
+  @EnumSource(Store.class)
+  @DisplayName("an invalid language tag without a base direction is stored as it is: --LTR in capitals is none to RDF4J")
+  void hostedDatasetTakesAnInvalidLanguageTag(final Store kind) {
+    lifecycle = new DatasetLifecycleRdf4j(new DatasetStoreConfig(kind.persistence), tmp.resolve("hosted"));
+    try (DatasetHandle dataset = lifecycle.acquire(new DatasetId("d"))) {
+      dataset.sparqlUpdate().update(insertWithTag("en--LTR", "g"));
+
+      assertThatThrownBy(() -> dataset.graphStore().snapshot(GRAPH)).isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("en--LTR");
       assertThat(dataset.sparqlQuery().select("SELECT ?o { GRAPH ?g { ?s ?p ?o } }")).hasSize(1);
     }
   }
