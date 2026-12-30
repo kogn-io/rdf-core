@@ -63,7 +63,9 @@ public interface DatasetExport {
    * update can store unless the store refuses it (see {@link SparqlUpdate}), the
    * document carries it in RDF 1.2 syntax, which an RDF 1.1-only reader does not understand;
    * unlike {@link GraphStore#snapshot(IRI)}, this port throws no {@link IllegalStateException} for
-   * such content.</p>
+   * such content. Nor does it for a term {@link GraphStore#add} rejects and an update stored: the
+   * document may then be invalid, or hold an IRI with its forbidden characters
+   * percent-encoded.</p>
    *
    * <p>An empty dataset yields a document with no statements; depending on the format
    * that document may still carry a preamble such as namespace declarations.</p>

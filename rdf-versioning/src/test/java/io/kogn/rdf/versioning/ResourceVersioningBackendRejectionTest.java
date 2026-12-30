@@ -91,6 +91,26 @@ class ResourceVersioningBackendRejectionTest {
   }
 
   @Test
+  void aStoredTermTheBackendRejectsIsTheStateOfTheStoreOnEveryOperationReadingIt() {
+    final RevisionToken token = draft(A, "one");
+    transactor.inTransaction(tx -> {
+      tx.update("INSERT DATA { GRAPH <" + CONTENT.getIRIString() + "> { <" + A.getIRIString() + "> <" + Q.getIRIString()
+          + "> \"abc\"^^<" + VocabXsd.INTEGER.getIRIString() + "> } }");
+      return null;
+    });
+    final Graph replacement = new SimpleGraph();
+    replacement.add(A, P, rdf.createLiteral("new"));
+    final List<Function<DatasetTx, ?>> operations = List.of(tx -> versioning.readDraft(tx, A),
+        tx -> versioning.replaceDraft(tx, A, replacement, token),
+        tx -> versioning.publish(tx, List.of(token), EntryDetails.NONE),
+        tx -> versioning.delete(tx, A, token, EntryDetails.NONE));
+
+    assertThat(operations).allSatisfy(operation -> assertThatThrownBy(() -> transactor.inTransaction(operation::apply))
+        .isExactlyInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("\"abc\"^^"));
+  }
+
+  @Test
   void aPublishWithACreatorTheBackendRejectsWritesNothing() {
     final RevisionToken a = draft(A, "one");
     final RevisionToken b = draft(B, "two");

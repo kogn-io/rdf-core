@@ -59,6 +59,14 @@ import io.kogn.rdf.terms.RDFTerm;
  * {@link SparqlQuery} fails with an {@link IllegalStateException};
  * {@link DatasetExport} writes it out as it is. An update can also remove it again, by naming it
  * ({@code DELETE DATA}) or by a pattern that matches it ({@code DELETE WHERE}).</p>
+ *
+ * <p><strong>Terms the backend rejects on write.</strong> An update is not held to the checks of
+ * {@link GraphStore#add}. On the RDF4J backend, in a hosted store too, it stores an ill-typed
+ * literal, an invalid language tag or an IRI with a space. {@link GraphStore#snapshot},
+ * {@link DatasetTx#match} and {@link SparqlQuery#construct} then fail with an
+ * {@link IllegalStateException} that names the term, while {@link SparqlQuery#select} returns it.
+ * A {@code DELETE WHERE} whose pattern matches the triple removes it; {@code DELETE DATA} does so
+ * only where SPARQL can write the term, which it cannot for an IRI with a space.</p>
  */
 public interface SparqlUpdate {
 

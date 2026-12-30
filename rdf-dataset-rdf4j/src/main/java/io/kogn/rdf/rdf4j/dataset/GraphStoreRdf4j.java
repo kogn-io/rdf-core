@@ -152,10 +152,11 @@ public class GraphStoreRdf4j implements GraphStore {
    *
    * <p>Rejects an RDF 1.2 triple term or directional language string in the graph with an
    * {@link IllegalStateException}: a SPARQL update can store either, the port data model can
-   * represent neither.</p>
+   * represent neither. A term RDF4J rejects when it is added, such as an ill-typed literal, fails
+   * the same way.</p>
    *
    * @throws IllegalStateException if the graph holds an RDF 1.2 triple term or directional
-   *     language string
+   *     language string, or a term RDF4J rejects; for the latter the message names the term
    */
   @Override
   public ReadableGraph snapshot(final IRI namedGraph) {

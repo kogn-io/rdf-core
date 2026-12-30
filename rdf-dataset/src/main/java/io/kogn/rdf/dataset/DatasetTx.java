@@ -115,7 +115,8 @@ public interface DatasetTx extends GraphStore, SparqlQuery, SparqlUpdate {
    * returns: later writes in this transaction do not change it, and the caller may keep
    * it. A matching triple whose object is an RDF 1.2 triple term or directional language
    * string, which the data model cannot represent but a store can hold, makes the call
-   * fail.</p>
+   * fail, and so does one holding a term the backend rejects when it is added (see
+   * {@link GraphStore}). Triples outside the pattern do not matter.</p>
    *
    * @param namedGraph IRI identifying the named graph to read; must not be {@code null}
    * @param subject the subject to match, or {@code null} for any subject
@@ -127,7 +128,8 @@ public interface DatasetTx extends GraphStore, SparqlQuery, SparqlUpdate {
    *     the pattern (see {@link GraphStore})
    * @throws DatasetStorageException if the backend fails while carrying out the read
    * @throws IllegalStateException if the transaction has already ended, or a matching
-   *     triple holds an RDF 1.2 triple term or directional language string
+   *     triple holds an RDF 1.2 triple term or directional language string, or a term the
+   *     backend rejects
    */
   ReadableGraph match(IRI namedGraph, BlankNodeOrIRI subject, IRI predicate, RDFTerm object);
 }

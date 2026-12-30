@@ -57,6 +57,12 @@ holds such content keeps working, hosted or not: an update can remove it (`DELET
 `DELETE WHERE`), and `DatasetExport` writes the store's content as it is, in RDF 1.2
 syntax if the store holds such a term.
 
+A SPARQL update also stores terms that are within the data model but that
+`GraphStore#add` rejects on the RDF4J backend, hosted or not: an ill-typed literal, an
+invalid language tag, an IRI with a space. Reading one back into a graph —
+`snapshot`, `match`, `construct` — fails with an `IllegalStateException` that names the
+term; `select` returns it, so a query can find it and an update remove it.
+
 ## Consuming snapshots
 
 Releases (`vX.Y.Z`) are published to Maven Central and need no extra

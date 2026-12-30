@@ -42,6 +42,10 @@ import io.kogn.rdf.terms.ReadableGraph;
  * defect of the call, not a failure of the store: it is reported as an
  * {@link IllegalArgumentException}, and a writing operation reports it before it writes the
  * first triple of the call.</p>
+ *
+ * <p>A {@link SparqlUpdate} can store such a term all the same. Then the content of the store is
+ * the problem, not the call: {@link #snapshot} fails with an {@link IllegalStateException} that
+ * names the term. {@link SparqlQuery#select} still returns it, and an update can remove it.</p>
  */
 public interface GraphStore {
 
@@ -115,13 +119,15 @@ public interface GraphStore {
    * <p>The graph is rejected, not truncated or altered, if it holds an RDF 1.2 triple term or a
    * directional language string ({@code "x"@en--ltr}), which lie outside the RDF 1.1 data model
    * (see {@link io.kogn.rdf.terms}); a SPARQL update can store either unless the store refuses
-   * it (see {@link SparqlUpdate}), and removes it again.</p>
+   * it (see {@link SparqlUpdate}), and removes it again. The same goes for a graph holding a term
+   * the backend rejects when it is added (see the class description), such as an ill-typed
+   * literal: one such term makes the whole graph unreadable here.</p>
    *
    * @param namedGraph IRI identifying the named graph to snapshot; must not be {@code null}
    * @return a snapshot of all triples in the named graph
    * @throws NullPointerException if {@code namedGraph} is {@code null}
    * @throws IllegalStateException if the named graph holds an RDF 1.2 triple term or directional
-   *     language string
+   *     language string, or a term the backend rejects
    * @throws IllegalArgumentException if the backend rejects {@code namedGraph}
    * @throws DatasetStorageException if the backend fails while carrying out the operation
    * @see DatasetExport#export(java.io.OutputStream, RdfFormat, IRI)
@@ -136,7 +142,7 @@ public interface GraphStore {
    * @return a snapshot of all triples in the named graph
    * @throws NullPointerException if {@code namedGraph} is {@code null}
    * @throws IllegalStateException if the named graph holds an RDF 1.2 triple term or directional
-   *     language string
+   *     language string, or a term the backend rejects
    * @throws IllegalArgumentException if the backend rejects {@code namedGraph}
    * @throws DatasetStorageException if the backend fails while carrying out the operation
    * @deprecated since 0.4.0, for removal: use {@link #snapshot(IRI)}, which does exactly the same.
