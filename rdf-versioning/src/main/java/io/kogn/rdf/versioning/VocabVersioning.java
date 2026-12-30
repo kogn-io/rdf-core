@@ -106,7 +106,7 @@ public interface VocabVersioning {
    *
    * <p>Subject the {@link VersioningGraphs#CONFIG config graph} IRI, object the IRI of
    * the caller's content graph, in the config graph. Written on first use, checked on
-   * every later use (ADR-0023).</p>
+   * every later use (ADR-0023), replaced by {@link VersioningMaintenance#moveContentGraph}.</p>
    */
   IRI CONTENT_GRAPH = new SimpleIRI(NAMESPACE + "contentGraph");
 
