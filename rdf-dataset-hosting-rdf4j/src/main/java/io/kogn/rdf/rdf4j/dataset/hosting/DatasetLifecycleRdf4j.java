@@ -87,9 +87,10 @@ import lombok.extern.slf4j.Slf4j;
  *       {@link #clearDeletionLeftover(DatasetId)} deletes it, even while it is open.</li>
  *   <li>On POSIX systems a process loses its lock on a store as soon as anything in it opens and closes
  *       the lock file, and another process then takes the store for abandoned. A second lifecycle of the
- *       same process is therefore refused before RDF4J touches that file. Code outside this class is not:
- *       do not open a {@link NativeStore} of your own over a dataset's directory, and do not copy the
- *       directory from within the process, while the dataset is open.</li>
+ *       same process is therefore refused before RDF4J touches that file, provided the same class loader
+ *       loaded this class for both. Nothing else in the process is: while a dataset is open, do not use a
+ *       lifecycle from another class loader (a second web application, say) or a {@link NativeStore} of
+ *       your own over its directory, and do not copy the directory from within the process.</li>
  *   <li>{@link #listDeletionLeftovers()} does not ask for the lock, so it names a dataset another
  *       lifecycle is still creating.</li>
  * </ul>
