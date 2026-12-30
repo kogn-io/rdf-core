@@ -2068,6 +2068,8 @@ class DatasetLifecycleRdf4jTest {
           assertThatThrownBy(() -> lc.delete(id)).isInstanceOf(UncheckedIOException.class)
               .hasMessageContaining("cannot tell whether the store");
           assertThatThrownBy(() -> lc.clearDeletionLeftover(id)).isInstanceOf(UncheckedIOException.class);
+          assertThatThrownBy(() -> lc.acquire(id)).isInstanceOf(UncheckedIOException.class)
+              .hasMessageContaining("cannot tell whether the store");
         } finally {
           Files.setPosixFilePermissions(locked, original);
         }
