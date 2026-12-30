@@ -14,6 +14,9 @@
  *       formats (read; not part of the transactional unit of work, see ADR-0013)</li>
  *   <li>{@link io.kogn.rdf.dataset.GraphImport} — parsing of a Turtle document from a byte
  *       stream into a new {@link io.kogn.rdf.terms.Graph}; touches no store</li>
+ *   <li>{@link io.kogn.rdf.dataset.GraphExport} — writing of an in-memory
+ *       {@link io.kogn.rdf.terms.ReadableGraph} as a document to a byte stream, in a format
+ *       chosen by media type; touches no store</li>
  *   <li>{@link io.kogn.rdf.dataset.DatasetTransactor} — atomic unit-of-work boundary</li>
  *   <li>{@link io.kogn.rdf.dataset.DatasetTx} — composes {@code GraphStore}, {@code SparqlQuery} and
  *       {@code SparqlUpdate} into one
