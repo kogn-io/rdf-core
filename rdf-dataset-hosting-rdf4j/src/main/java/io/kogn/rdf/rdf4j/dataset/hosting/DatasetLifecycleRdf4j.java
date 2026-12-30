@@ -338,7 +338,7 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
   public DatasetShutdownOutcome shutDown(final DatasetId id) {
     Objects.requireNonNull(id, "id");
     requireNotInsideOnCreate("shutDown");
-    final RuntimeException[] teardownFailure = new RuntimeException[1];
+    final Throwable[] teardownFailure = new Throwable[1];
     final DatasetShutdownOutcome[] outcome = new DatasetShutdownOutcome[1];
     datasets.compute(id, (key, md) -> {
       if (md == null) {
@@ -353,7 +353,7 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
         repositoryShutdown.accept(md.repository);
         log.debug("Shut down dataset {}", key.value());
         outcome[0] = DatasetShutdownOutcome.SHUT_DOWN;
-      } catch (final RuntimeException e) {
+      } catch (final RuntimeException | Error e) {
         // shutDown() is not exception-free; the store may now be half torn-down and unusable, so
         // the cache must not keep serving it to the next acquire() — drop the entry regardless and
         // let the real failure surface, instead of leaking a dead store under a live-looking key.
@@ -364,9 +364,7 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
       }
       return null;
     });
-    if (teardownFailure[0] != null) {
-      throw teardownFailure[0];
-    }
+    rethrow(teardownFailure[0]);
     return outcome[0];
   }
 
@@ -396,7 +394,7 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
   public void delete(final DatasetId id) {
     Objects.requireNonNull(id, "id");
     requireNotInsideOnCreate("delete");
-    final RuntimeException[] teardownFailure = new RuntimeException[1];
+    final Throwable[] teardownFailure = new Throwable[1];
     datasets.compute(id, (key, md) -> {
       if (md != null && md.leaseCount.get() > 0) {
         throw new IllegalStateException("cannot delete dataset '" + key.value() + "' with open leases");
@@ -409,7 +407,7 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
           storage.deleteOrMarkDeletionLeftover(key);
         }
         log.debug("Deleted dataset {}", key.value());
-      } catch (final RuntimeException e) {
+      } catch (final RuntimeException | Error e) {
         // the repository may already be shut down while storage deletion failed (locked file,
         // permission problem): the store is no longer usable either way, so the cache must not
         // keep the mapping — drop it regardless and let the real teardown failure surface.
@@ -417,9 +415,7 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
       }
       return null;
     });
-    if (teardownFailure[0] != null) {
-      throw teardownFailure[0];
-    }
+    rethrow(teardownFailure[0]);
   }
 
   /**
@@ -538,7 +534,7 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
   @Override
   public void shutDownAll() {
     requireNotInsideOnCreate("shutDownAll");
-    RuntimeException teardownFailure = null;
+    Throwable teardownFailure = null;
     shutdownLock.writeLock().lock();
     try {
       final Set<DatasetId> stillLeased = datasets.entrySet()
@@ -553,13 +549,13 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
       for (final ManagedDataset md : datasets.values()) {
         try {
           repositoryShutdown.accept(md.repository);
-        } catch (final RuntimeException e) {
+        } catch (final RuntimeException | Error e) {
           // the process is going down: one stuck store must not keep the rest open (a NativeStore
           // would keep its directory locked), so carry on and report every failure at the end.
           if (teardownFailure == null) {
             teardownFailure = e;
           } else {
-            teardownFailure.addSuppressed(e);
+            suppress(teardownFailure, e);
           }
         }
       }
@@ -567,9 +563,7 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
     } finally {
       shutdownLock.writeLock().unlock();
     }
-    if (teardownFailure != null) {
-      throw teardownFailure;
-    }
+    rethrow(teardownFailure);
   }
 
   // ---------------------------------------------------------------------------
@@ -661,19 +655,36 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
       final Throwable failure) {
     try {
       repositoryShutdown.accept(repository);
-    } catch (final RuntimeException teardownFailure) {
+    } catch (final RuntimeException | Error teardownFailure) {
       // as below: report the failure that started this, and still try to remove the storage.
-      failure.addSuppressed(teardownFailure);
+      suppress(failure, teardownFailure);
     }
     if (isNew && storage != null) {
       try {
         storage.deleteOrMarkDeletionLeftover(id);
-      } catch (final RuntimeException rollbackFailure) {
+      } catch (final RuntimeException | Error rollbackFailure) {
         // the rollback itself failed, so the invariant cannot be restored here: the mark keeps
         // the leftover from being handed out. Report the failure that started this, not the one
         // from cleaning up after it.
-        failure.addSuppressed(rollbackFailure);
+        suppress(failure, rollbackFailure);
       }
+    }
+  }
+
+  /** Throws {@code failure}, an unchecked exception or an error, or does nothing if it is {@code null}. */
+  private static void rethrow(final Throwable failure) {
+    if (failure instanceof final Error error) {
+      throw error;
+    }
+    if (failure != null) {
+      throw (RuntimeException) failure;
+    }
+  }
+
+  /** Attaches {@code further} to {@code first}, unless they are one: the JVM may reuse an {@link Error}. */
+  private static void suppress(final Throwable first, final Throwable further) {
+    if (further != first) {
+      first.addSuppressed(further);
     }
   }
 
