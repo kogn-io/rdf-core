@@ -156,7 +156,9 @@ concern:
   term that cannot be converted, a `NullPointerException` for a `null` argument,
   an `IllegalArgumentException` for an empty or blank SPARQL string or a query of
   the wrong form, and the `IllegalStateException` for an RDF 1.2 triple term or directional language
-  string in a stored graph that the data model cannot represent. (Either one in a
+  string in a stored graph that the data model cannot represent, or for a term an
+  update stored although `GraphStore#add` rejects it, such as an ill-typed literal: `snapshot`,
+  `match` and `construct` name it in the message, `select` returns it as it is. (An RDF 1.2 term in a
   document handed to `GraphImport` is different: the document is the input, not
   the store's state, and it fails like any other unreadable document, with
   `RDFImportException`.)

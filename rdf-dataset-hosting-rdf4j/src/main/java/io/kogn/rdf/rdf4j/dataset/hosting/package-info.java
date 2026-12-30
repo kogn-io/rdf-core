@@ -31,5 +31,9 @@
  * {@link io.kogn.rdf.dataset.GraphStore#clear}), while reading it into the data model fails with an
  * {@link IllegalStateException}. A {@code Repository} the caller builds and hands to the wrappers of
  * {@code rdf-dataset-rdf4j} is not checked.</p>
+ *
+ * <p>A term that is RDF 1.1 but that {@link io.kogn.rdf.dataset.GraphStore#add} rejects, such as an
+ * ill-typed literal, is not refused in an update; see {@link io.kogn.rdf.dataset.SparqlUpdate} for
+ * reading it back.</p>
  */
 package io.kogn.rdf.rdf4j.dataset.hosting;

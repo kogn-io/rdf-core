@@ -63,11 +63,11 @@ public interface VersioningMaintenance {
    * @throws ContentGraphMismatchException if the dataset records another content graph than
    *     {@code from}, or, written past the library, more than one value
    * @throws IllegalArgumentException if {@code from} equals {@code to}, if one of them is under
-   *     {@link VersioningGraphs#PREFIX}, or if the backend rejects {@code to} or a term stored
-   *     in {@code from}, such as an ill-typed literal
+   *     {@link VersioningGraphs#PREFIX}, or if the backend rejects {@code to}
    * @throws IllegalStateException if {@code tx} has already ended, the dataset records no content
-   *     graph, {@code to} holds a triple, or {@code from} holds an RDF 1.2 triple term or
-   *     directional language string (see {@link DatasetTx#snapshot(IRI)})
+   *     graph, {@code to} holds a triple, or {@code from} holds an RDF 1.2 triple term, a
+   *     directional language string or a term the backend rejects, such as an ill-typed
+   *     literal (see {@link DatasetTx#snapshot(IRI)})
    * @throws DatasetStorageException if the backend fails; the transaction must then be rolled
    *     back, which {@link DatasetTransactor#inTransaction} does if the exception leaves it
    * @throws NullPointerException if an argument is {@code null}

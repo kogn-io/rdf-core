@@ -21,6 +21,9 @@ import io.kogn.rdf.terms.RDFTerm;
  * accepts them, and a query can compute them; a result row binding one is rejected on creation
  * with an {@link IllegalStateException}, so {@code select} fails instead of the first access to the
  * value.</p>
+ *
+ * <p>A term RDF4J rejects when it is added to a store, such as an ill-typed literal, is handed out
+ * as it is: the data model holds it, and creating a term runs none of those checks.</p>
  */
 final class RDF4JBindingSet implements BindingSet {
 

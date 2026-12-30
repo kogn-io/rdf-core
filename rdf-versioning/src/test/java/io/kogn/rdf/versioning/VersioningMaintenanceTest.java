@@ -261,7 +261,8 @@ class VersioningMaintenanceTest {
       run(tx -> tx.update("INSERT DATA { GRAPH <" + OLD.getIRIString() + "> { <" + B.getIRIString() + "> <"
           + P.getIRIString() + "> \"abc\"^^<http://www.w3.org/2001/XMLSchema#integer> } }"));
 
-      assertRefusedWithoutChange(OLD, NEW, e -> assertThat(e).isInstanceOf(IllegalArgumentException.class));
+      assertRefusedWithoutChange(OLD, NEW,
+          e -> assertThat(e).isExactlyInstanceOf(IllegalStateException.class).hasMessageContaining("\"abc\"^^"));
     }
 
     @Test

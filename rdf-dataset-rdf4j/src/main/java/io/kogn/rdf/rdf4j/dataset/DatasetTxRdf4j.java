@@ -57,8 +57,8 @@ import io.kogn.rdf.terms.ReadableGraph;
  * records it as a cleared context and counts every pattern observed in that context as
  * changed, so the match conflicts even if the clear removed no triple matching it. A
  * {@code MemoryStore} lets such a match commit. Inferred statements are excluded, and an RDF 1.2
- * triple term or directional language string in the result is rejected like in
- * {@link #snapshot}.</p>
+ * triple term or directional language string in the result, and a term RDF4J rejects, fail the
+ * call like in {@link #snapshot}.</p>
  *
  * <p>{@link #add} and {@link #remove} compute their delta per triple, via
  * {@link RepositoryConnection#hasStatement} before mutating each one, instead of sampling
@@ -93,7 +93,9 @@ import io.kogn.rdf.terms.ReadableGraph;
  * datatype. The last is a limit of this backend: an ill-typed literal
  * such as {@code "abc"^^xsd:integer} is legal RDF 1.1 and a valid term of the data model, but
  * cannot be stored here. A rejected term surfaces as the {@link IllegalArgumentException} of the
- * conversion, outside the error translation, before anything of the call is written.</p>
+ * conversion, outside the error translation, before anything of the call is written. A SPARQL
+ * update runs none of these checks; reading such a term back into a graph is an
+ * {@link IllegalStateException}, see {@link #snapshot}.</p>
  */
 class DatasetTxRdf4j implements DatasetTx {
 
@@ -170,10 +172,11 @@ class DatasetTxRdf4j implements DatasetTx {
    *
    * <p>Rejects an RDF 1.2 triple term or directional language string in the graph with an
    * {@link IllegalStateException}: a SPARQL update can store either, the port data model can
-   * represent neither.</p>
+   * represent neither. A term RDF4J rejects when it is added, such as an ill-typed literal, fails
+   * the same way.</p>
    *
    * @throws IllegalStateException if the graph holds an RDF 1.2 triple term or directional
-   *     language string
+   *     language string, or a term RDF4J rejects; for the latter the message names the term
    */
   @Override
   public ReadableGraph snapshot(final IRI namedGraph) {
@@ -250,10 +253,11 @@ class DatasetTxRdf4j implements DatasetTx {
    *
    * <p>Rejects an RDF 1.2 triple term or directional language string in the result with an
    * {@link IllegalStateException}: a SPARQL update can store either, the port data model can
-   * represent neither.</p>
+   * represent neither. A term RDF4J rejects when it is added, such as an ill-typed literal, fails
+   * the same way.</p>
    *
    * @throws IllegalStateException if a matching triple holds an RDF 1.2 triple term or directional
-   *     language string
+   *     language string, or a term RDF4J rejects; for the latter the message names the term
    */
   @Override
   public ReadableGraph match(final IRI namedGraph, final BlankNodeOrIRI subject, final IRI predicate,
@@ -299,10 +303,11 @@ class DatasetTxRdf4j implements DatasetTx {
    *
    * <p>Rejects an RDF 1.2 triple term or directional language string in the result with an
    * {@link IllegalStateException}: a SPARQL update can store either, the port data model can
-   * represent neither.</p>
+   * represent neither. A term RDF4J rejects when it is added, such as an ill-typed literal, fails
+   * the same way.</p>
    *
    * @throws IllegalStateException if the result holds an RDF 1.2 triple term or directional
-   *     language string
+   *     language string, or a term RDF4J rejects; for the latter the message names the term
    */
   @Override
   public ReadableGraph construct(final String sparql, final Map<String, RDFTerm> bindings) {

@@ -39,7 +39,8 @@ import io.kogn.rdf.terms.ReadableGraph;
  * <p><strong>Terms the backend rejects.</strong> A backend may refuse a term the data model
  * accepts (see {@link io.kogn.rdf.dataset.GraphStore#add GraphStore#add}): the RDF4J backend
  * rejects an IRI it cannot parse, such as one with a space or a second {@code #}, an ill-typed
- * literal, an invalid language tag and an invalid blank node identifier. The operations report that as an
+ * literal, an invalid language tag and an invalid blank node identifier. For a term of the call,
+ * the operations report that as an
  * {@link IllegalArgumentException} and raise it before their first write, so a caller that
  * catches it inside the transaction and commits still finds the dataset as it was (apart from
  * the binding of the content graph on first use): {@link #replaceDraft} hands the new triples
@@ -146,8 +147,8 @@ import io.kogn.rdf.terms.ReadableGraph;
  * {@code spoc,posc} has no index led by the object or by the graph, so it scans the
  * whole store for it, every graph of the dataset included (history and content store
  * too), once per blank node of the slice. A triple term or a directional language
- * string (both RDF 1.2) in a pattern an operation reads makes it fail with
- * {@link IllegalStateException}, as {@link DatasetTx#match} documents.</p>
+ * string (both RDF 1.2), or a stored term the backend rejects, in a pattern an operation reads
+ * makes it fail with {@link IllegalStateException}, as {@link DatasetTx#match} documents.</p>
  *
  * <p><strong>Union reads.</strong> On a versioned dataset a query without {@code FROM}
  * or {@code GRAPH} runs over the union of all named graphs and sees the library's
