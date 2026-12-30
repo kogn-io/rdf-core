@@ -85,8 +85,11 @@ import lombok.extern.slf4j.Slf4j;
  *       whether there was anything to delete. If another lifecycle creates the dataset afterwards, the
  *       first one still takes it for a leftover, and its {@link #acquire(DatasetId)} or
  *       {@link #clearDeletionLeftover(DatasetId)} deletes it, even while it is open.</li>
- *   <li>If two lifecycles of <em>one</em> process meet at a locked store, the refusal costs the owner
- *       its operating-system lock, and another process then takes the store for abandoned.</li>
+ *   <li>On POSIX systems a process loses its lock on a store as soon as anything in it opens and closes
+ *       the lock file, and another process then takes the store for abandoned. A second lifecycle of the
+ *       same process is therefore refused before RDF4J touches that file. Code outside this class is not:
+ *       do not open a {@link NativeStore} of your own over a dataset's directory, and do not copy the
+ *       directory from within the process, while the dataset is open.</li>
  *   <li>{@link #listDeletionLeftovers()} does not ask for the lock, so it names a dataset another
  *       lifecycle is still creating.</li>
  * </ul>
@@ -588,7 +591,8 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
       isNew = true;
     } else {
       isNew = storage.isNew(id);
-      repository = new OneShotSailRepository(new RDF11Sail(new NativeStore(storage.directoryOf(id), indexSpec)));
+      repository = new OneShotSailRepository(
+          new RDF11Sail(new ClaimingNativeStore(storage.directoryOf(id), indexSpec)));
       if (isNew) {
         storage.beginCreation(id);
       }

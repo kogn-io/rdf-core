@@ -331,7 +331,7 @@ class DatasetStorage {
     final Path dir = directoryOf(id).toPath();
     boolean underWay = false;
     try {
-      if (!isStoreLockHeld(dir)) {
+      if (!isStoreHeld(dir)) {
         underWay = true;
         return false;
       }
@@ -397,25 +397,47 @@ class DatasetStorage {
     if (creating.contains(id) || attributesOf(dir.resolve(CREATION_MARKER_FILE_NAME)).isEmpty()) {
       return;
     }
-    final DirectoryLockManager storeLock = new DirectoryLockManager(dir.toFile());
-    if (!storeLock.isLocked()) {
-      return; // asking for the lock would write into the directory, which may be impossible
-    }
-    try {
-      storeLock.lockOrFail().release();
-    } catch (final SailLockedException e) {
-      if (!isStoreLockHeld(dir)) {
-        return; // a dead process's lock RDF4J could not remove; it reports that as a locked store as well
+    try (StoreDirectoryClaim claim = StoreDirectoryClaim.of(dir)) {
+      final DirectoryLockManager storeLock = new DirectoryLockManager(dir.toFile());
+      if (!storeLock.isLocked()) {
+        return; // asking for the lock would write into the directory, which may be impossible
       }
+      try {
+        storeLock.lockOrFail().release();
+      } catch (final SailLockedException e) {
+        if (isStoreLockHeld(dir)) {
+          throw e;
+        }
+        // else a dead process's lock RDF4J could not remove; it reports that as a locked store as well
+      }
+    } catch (final SailLockedException e) {
       throw new DatasetStoreLockedException("dataset '" + id.value() + "' is being created by another owner of"
           + " the storage (another lifecycle over the same storage root, in this or another process)", e);
+    } catch (final NoSuchFileException e) {
+      return; // the directory is gone, and any store in it
+    } catch (final IOException e) {
+      throw new UndeterminableLockException("cannot tell whether the store in " + dir + " is in use", e);
+    }
+  }
+
+  /** Whether another store, in this process or another one, holds the directory {@code dir}. */
+  private static boolean isStoreHeld(final Path dir) {
+    try (StoreDirectoryClaim claim = StoreDirectoryClaim.of(dir)) {
+      return isStoreLockHeld(dir);
+    } catch (final SailLockedException e) {
+      return true; // held in this process
+    } catch (final NoSuchFileException e) {
+      return false; // the directory is gone, and any store in it
+    } catch (final IOException e) {
+      throw new UndeterminableLockException("cannot tell whether the store in " + dir + " is in use", e);
     }
   }
 
   /**
-   * Whether a living process, this one included, holds RDF4J's lock on the store in {@code dir}: the
-   * operating-system lock on the file {@code lock/locked}. Only reads, so that it can tell where the
-   * lock cannot be written.
+   * Whether a living process holds RDF4J's lock on the store in {@code dir}: the operating-system lock on
+   * the file {@code lock/locked}. Only reads, so that it can tell where the lock cannot be written. To be
+   * called under the {@link StoreDirectoryClaim} on {@code dir}, since closing the file would release a
+   * lock this process holds on it.
    */
   private static boolean isStoreLockHeld(final Path dir) {
     try (FileChannel channel = FileChannel.open(dir.resolve("lock").resolve("locked"), StandardOpenOption.READ);

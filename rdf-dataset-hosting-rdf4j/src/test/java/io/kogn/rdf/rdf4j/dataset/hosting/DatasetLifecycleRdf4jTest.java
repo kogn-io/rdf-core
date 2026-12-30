@@ -706,6 +706,43 @@ class DatasetLifecycleRdf4jTest {
     }
 
     @Test
+    @DisplayName("a second lifecycle refused again and again does not cost the owner its lock against other processes")
+    void acquire_refusedInThisProcess_keepsTheStoreLockedForOtherProcesses() {
+      final Path root = tmp.resolve("stores");
+      final DatasetId id = new DatasetId("held-here");
+      final DatasetLifecycleRdf4j owner = persistent(root);
+      final DatasetLifecycleRdf4j intruder = new DatasetLifecycleRdf4j(new DatasetStoreConfig(Persistence.PERSISTENT),
+          root);
+      try (DatasetHandle ds = owner.acquire(id)) {
+        for (int attempt = 0; attempt < 2; attempt++) {
+          assertThatThrownBy(() -> intruder.acquire(id)).isInstanceOf(DatasetStoreLockedException.class)
+              .hasCauseInstanceOf(RepositoryLockedException.class);
+          assertThat(OpeningProcess.tryToOpen(root, id)).isEqualTo(OpeningProcess.LOCKED);
+        }
+      }
+
+      owner.shutDownAll();
+
+      assertThat(OpeningProcess.tryToOpen(root, id)).isEqualTo(OpeningProcess.OPENED);
+    }
+
+    @Test
+    @DisplayName("the same holds for a second lifecycle that reaches the storage root by another path")
+    void acquire_refusedThroughALink_keepsTheStoreLockedForOtherProcesses() throws Exception {
+      final Path root = Files.createDirectory(tmp.resolve("stores"));
+      final Path link = Files.createSymbolicLink(tmp.resolve("link"), root);
+      final DatasetId id = new DatasetId("held-here");
+      final DatasetLifecycleRdf4j owner = persistent(root);
+      final DatasetLifecycleRdf4j intruder = new DatasetLifecycleRdf4j(new DatasetStoreConfig(Persistence.PERSISTENT),
+          link);
+      try (DatasetHandle ds = owner.acquire(id)) {
+        assertThatThrownBy(() -> intruder.acquire(id)).isInstanceOf(DatasetStoreLockedException.class);
+
+        assertThat(OpeningProcess.tryToOpen(root, id)).isEqualTo(OpeningProcess.LOCKED);
+      }
+    }
+
+    @Test
     @DisplayName("a store locked while this acquire took it for new is not rolled back: its storage belongs to the owner")
     void acquire_storeLockedWhileTakenForNew_leavesTheOwnersStorageAlone() throws Exception {
       final Path root = tmp.resolve("stores");
@@ -732,6 +769,7 @@ class DatasetLifecycleRdf4jTest {
 
         assertThat(hookCalls).hasValue(0);
         assertThat(racingStorage.hasDeletionLeftover(id)).isFalse();
+        assertThat(OpeningProcess.tryToOpen(root, id)).isEqualTo(OpeningProcess.LOCKED);
         try (Stream<Path> entries = Files.list(directory)) {
           assertThat(entries.count()).isPositive(); // the rollback did not wipe the owner's store
         }
@@ -1634,9 +1672,15 @@ class DatasetLifecycleRdf4jTest {
     void creationRunningInAnotherLifecycle_isLeftAlone() {
       final DatasetLifecycleRdf4j other = new DatasetLifecycleRdf4j(new DatasetStoreConfig(Persistence.PERSISTENT),
           root);
-      final DatasetLifecycleRdf4j lc = seeding(graphStore -> assertBeingCreatedElsewhere(other));
+      final List<String> otherProcess = new ArrayList<>();
+      final DatasetLifecycleRdf4j lc = seeding(graphStore -> {
+        assertBeingCreatedElsewhere(other);
+        otherProcess.add(OpeningProcess.tryToOpen(root, id));
+      });
 
       lc.acquire(id).close();
+
+      assertThat(otherProcess).containsExactly(OpeningProcess.LOCKED);
 
       lc.shutDownAll();
       try (DatasetHandle ds = other.acquire(id)) {
