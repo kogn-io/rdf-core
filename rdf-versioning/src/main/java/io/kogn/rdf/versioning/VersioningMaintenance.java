@@ -26,9 +26,10 @@ public interface VersioningMaintenance {
    *
    * <p>The whole graph moves, triples written past the library included, or none of it: a triple
    * the data model cannot represent or the backend rejects on reading, as a SPARQL update can
-   * store it, makes the move fail before the first write. Proxy IRIs, blank nodes, published view, versions, history and revision counters stay as they are, so a
-   * {@link RevisionToken} from before the move stays valid. The IRI of the graph is not
-   * rewritten where it occurs as a term in a triple.</p>
+   * store it, makes the move fail before the first write. Proxy IRIs, blank nodes, published
+   * view, versions, history and revision counters stay as they are, so a {@link RevisionToken}
+   * from before the move stays valid. The IRI of the graph is not rewritten where it occurs as a
+   * term in a triple.</p>
    *
    * <p><strong>Instances bound to the old IRI.</strong> From the commit on, every operation of a
    * {@link ResourceVersioning} created for {@code from} fails with
@@ -50,9 +51,11 @@ public interface VersioningMaintenance {
    * to {@code to} commits before it. Every operation of {@link ResourceVersioning} reads the
    * binding, so one that is still open when the move commits fails the same way and has written
    * nothing to the old graph. A write past the library that does not read the binding is not
-   * protected: committing after the move, it leaves its triples in {@code from} or, if it writes to
-   * {@code to}, puts them into the new content graph. The content graph is held in memory during
-   * the move, and the cost grows with its size; run it while no other writer is active.</p>
+   * protected. If it commits after the move, whatever it adds to or clears in either graph takes
+   * effect on the moved dataset: triples added to {@code from} stay behind there, triples added to
+   * {@code to} join the content graph, and a clear of {@code to} removes the content just moved. Run
+   * the move while no other writer is active. The content graph is held in memory during the move,
+   * and the cost grows with its size.</p>
    *
    * @param tx the caller's open transaction; must not be {@code null}
    * @param from the content graph the dataset is bound to; must not be {@code null} and its IRI
@@ -62,7 +65,7 @@ public interface VersioningMaintenance {
    * @throws ContentGraphMismatchException if the dataset records another content graph than
    *     {@code from}, or, written past the library, more than one value
    * @throws IllegalArgumentException if {@code from} equals {@code to}, if one of them is under
-   *     {@link VersioningGraphs#PREFIX}, or if the backend rejects one of them or a term stored
+   *     {@link VersioningGraphs#PREFIX}, or if the backend rejects {@code to} or a term stored
    *     in {@code from}, such as an ill-typed literal
    * @throws IllegalStateException if {@code tx} has already ended, the dataset records no content
    *     graph, {@code to} holds a triple, or {@code from} holds an RDF 1.2 triple term or
