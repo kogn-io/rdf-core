@@ -16,7 +16,7 @@ could not count or export a named graph without leaving the transaction
 (losing atomicity and read-your-writes) or reimplementing counting via
 `select` with a `COUNT(*)` aggregate. Every future port method also had to be
 added in two places, kept in sync, and documented twice. Tracked in
-[issue #39](https://github.com/kogn-io/rdf-core/issues/39).
+[issue #39](https://github.com/kogn-io/kognio-rdf/issues/39).
 
 The issue itself named the blocker to closing this properly: `GraphStore.add`
 / `#remove` return `long` (the net delta), while `DatasetTx.add` / `#remove`

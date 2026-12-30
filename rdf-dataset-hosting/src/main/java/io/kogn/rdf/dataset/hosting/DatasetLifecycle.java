@@ -34,7 +34,7 @@ import java.util.Set;
  * library <em>hosts itself</em> — embedded, in-process stores the implementation
  * builds and owns. Wrapping a foreign, already-running store (a remote endpoint, a
  * managed server, someone else's repository) is outside this port, as
- * <a href="https://github.com/kogn-io/rdf-core/blob/main/docs/adr/0009-dataset-hosting-module-split.md">ADR-0009</a>
+ * <a href="https://github.com/kogn-io/kognio-rdf/blob/main/docs/adr/0009-dataset-hosting-module-split.md">ADR-0009</a>
  * records; a consumer in that position uses the content ports of {@code rdf-dataset}
  * directly and does without hosting.</p>
  */

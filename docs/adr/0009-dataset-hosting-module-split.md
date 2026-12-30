@@ -4,7 +4,7 @@ Status: Accepted (implementation targets `0.2.0`)
 
 ## Context
 
-[Issue #41](https://github.com/kogn-io/rdf-core/issues/41) asked whether
+[Issue #41](https://github.com/kogn-io/kognio-rdf/issues/41) asked whether
 `DatasetLifecycle` belongs in this library at all. It, `DatasetHandle`,
 `DatasetId` and `DatasetStoreConfig` currently live in `rdf-dataset` alongside
 the four content ports (`GraphStore`, `SparqlQuery`, `SparqlUpdate`,

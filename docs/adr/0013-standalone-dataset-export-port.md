@@ -10,7 +10,7 @@ in-memory `ReadableGraph` snapshot of a single named graph. Writing a dump —
 Turtle, TriG, N-Triples, N-Quads — to a file, a socket or an HTTP response was
 only reachable by dropping down to the backend's own `Repository`, which is
 exactly what these ports exist to avoid. Tracked in
-[issue #89](https://github.com/kogn-io/rdf-core/issues/89).
+[issue #89](https://github.com/kogn-io/kognio-rdf/issues/89).
 
 Two questions had to be settled with it. Where does serialization sit relative
 to the transactional unit of work (ADR-0011 folded `GraphStore`, `SparqlQuery`

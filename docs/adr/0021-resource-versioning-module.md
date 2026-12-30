@@ -4,7 +4,7 @@ Status: Accepted (2026-10-31) — accepted with the merge of the implementation 
 
 ## Context
 
-Issue [#105](https://github.com/kogn-io/rdf-core/issues/105) adds versioning of
+Issue [#105](https://github.com/kogn-io/kognio-rdf/issues/105) adds versioning of
 RDF resources: a mutable draft per proxy IRI, immutable versions named by their
 CID, and a history of publishes. The design is agreed in the
 [design note](../design/105-versioning.md) (D1–D13); this record takes its

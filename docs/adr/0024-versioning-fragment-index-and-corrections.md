@@ -86,7 +86,7 @@ assumed across transactions. ADR-0023's "not stable across reads" stands for
 reads in different transactions: across transactions a label is not stable,
 within one transaction the module assumes it is. A backend that renames blank nodes on read cannot
 host the module. This is related to
-[#40](https://github.com/kogn-io/rdf-core/issues/40) and restricts a second
+[#40](https://github.com/kogn-io/kognio-rdf/issues/40) and restricts a second
 backend.
 
 ## Consequences

@@ -73,7 +73,7 @@ import io.kogn.rdf.dataset.DatasetTx;
  * add}/{@code remove} sampled {@code size(context)} before and after the mutation to compute
  * their delta, which under {@code SERIALIZABLE} observes the entire named graph and made two
  * transactions adding disjoint triples to the same graph conflict on almost every run; see
- * <a href="https://github.com/kogn-io/rdf-core/issues/64">issue 64</a> and ADR-0012 for the
+ * <a href="https://github.com/kogn-io/kognio-rdf/issues/64">issue 64</a> and ADR-0012 for the
  * measurement and the fix.</p>
  *
  * <p><strong>Limits of that guarantee (measured, RDF4J 6.0.0 + {@code MemoryStore}):</strong>
@@ -89,7 +89,7 @@ import io.kogn.rdf.dataset.DatasetTx;
  * instead of SPARQL. So: a SPARQL guard is optimistic concurrency that holds for updates
  * to existing data, and must not be leaned on as the sole uniqueness gate for first-time
  * inserts. Tracked in
- * <a href="https://github.com/kogn-io/rdf-core/issues/23">issue 23</a>.</p>
+ * <a href="https://github.com/kogn-io/kognio-rdf/issues/23">issue 23</a>.</p>
  *
  * <p><strong>Reconciled against {@code NativeStore}</strong> (RDF4J 6.0.0, same
  * reproducer — unseeded ASK guard, two threads, both guards before either write): 0 of
@@ -104,7 +104,7 @@ import io.kogn.rdf.dataset.DatasetTx;
  * observation they register does not depend on interning), so they are exercised for
  * {@code NativeStore} once each rather than re-measured 1000 times; see
  * {@code DatasetRdf4jTest}'s parameterized {@code BackendDivergenceTests}. Tracked in
- * <a href="https://github.com/kogn-io/rdf-core/issues/52">issue 52</a>.</p>
+ * <a href="https://github.com/kogn-io/kognio-rdf/issues/52">issue 52</a>.</p>
  *
  * <p>The cause is in RDF4J, not in this class or in the port. The observation
  * <em>is</em> registered in the failing runs; what differs is value interning. Evaluating
