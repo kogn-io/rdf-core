@@ -66,7 +66,7 @@ import io.kogn.rdf.terms.SimpleRdf;
  * reached. Either way a document fails at its first such content, not after it has been read
  * completely.</p>
  *
- * <p><strong>Prefixes.</strong> RDF4J's parser takes any text before the colon as a prefix name. The
+ * <p><strong>Prefixes.</strong> RDF4J's parser does not check prefix names against Turtle's rule. The
  * forms that report the prefixes check each declaration by the rule {@link GraphExportRdf4j}
  * applies; {@code readTurtle}, which drops them, does not. A prefix the parser knows without a
  * declaration, such as {@code xsd}, is not reported.</p>

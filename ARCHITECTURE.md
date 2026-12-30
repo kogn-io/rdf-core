@@ -344,8 +344,8 @@ public member names an RDF4J type:
   `GraphStoreRdf4j#add` applies (`RDF4JConverters.toRDF4JValue`, RDF4J's
   validating literal creation). It adds each statement to the result as it is
   reported, rejecting an RDF 1.2 term with the same check the read paths use. The
-  result is a backend-free `SimpleGraph`, so it carries no RDF4J type. It
-  implements `PrefixedGraphImport` too, checking each prefix declaration by the
+  result is a backend-free `SimpleGraph`, so it carries no RDF4J type. The
+  class implements `PrefixedGraphImport` too, checking each prefix declaration by the
   rule `GraphExportRdf4j` applies, because RDF4J's parser does not check prefix
   names. All operations share this one path; a form without a base hands the
   parser no base at all (`null`, not an empty string), and the parser then

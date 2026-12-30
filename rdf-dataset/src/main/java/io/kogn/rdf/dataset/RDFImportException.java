@@ -6,7 +6,7 @@ package io.kogn.rdf.dataset;
 /**
  * Signals that an RDF document could not be read into the port data model.
  *
- * <p>Thrown by {@link GraphImport} when</p>
+ * <p>Thrown by {@link GraphImport} and {@link PrefixedGraphImport} when</p>
  *
  * <ul>
  *   <li>the document is not valid in its format — a syntax error, an IRI that does not resolve to
@@ -19,10 +19,12 @@ package io.kogn.rdf.dataset;
  *       {@code "abc"^^xsd:integer}, or one with an invalid language tag such as
  *       {@code "x"@abcdefghi} — judged by the same rule as
  *       {@link GraphStore#add(io.kogn.rdf.terms.IRI, io.kogn.rdf.terms.ReadableGraph)};</li>
+ *   <li>it declares a prefix {@link GraphExport} would refuse, such as one with an invalid name —
+ *       {@link PrefixedGraphImport} only;</li>
  *   <li>or reading the caller's stream fails.</li>
  * </ul>
  *
- * <p>No graph is handed out in any of these cases.</p>
+ * <p>Nothing is handed out in any of these cases.</p>
  *
  * <p>This is the neutral, backend-independent form of that failure, the counterpart of
  * {@link RdfExportException} on the reading side. Implementations translate their backend's
