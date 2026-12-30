@@ -13,7 +13,7 @@
   <artifactId>rdf-dataset-rdf4j</artifactId>
   <name>kognio-rdf Dataset RDF4J Implementation</name>
   <description
-  >RDF4J-based implementation of the rdf-dataset ports (GraphStore, SparqlQuery, SparqlUpdate, DatasetExport, GraphImport, GraphExport, DatasetTransactor/DatasetTx) plus RDF4J term/factory helpers. Store-agnostic wrappers over a caller-supplied Repository; dataset hosting lives in rdf-dataset-hosting-rdf4j.</description>
+  >RDF4J-based implementation of the rdf-dataset ports (GraphStore, SparqlQuery, SparqlUpdate, DatasetExport, GraphImport, PrefixedGraphImport, GraphExport, DatasetTransactor/DatasetTx) plus RDF4J term/factory helpers. Store-agnostic wrappers over a caller-supplied Repository; dataset hosting lives in rdf-dataset-hosting-rdf4j.</description>
 
   <dependencies>
     <!-- Own RDF modules: terms + dataset ports only; zero api/cid -->

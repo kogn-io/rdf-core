@@ -13,7 +13,7 @@
 	<artifactId>rdf-dataset</artifactId>
 	<name>kognio-rdf Dataset</name>
 	<description
-  >Named-graph-addressed dataset ports: GraphStore, SparqlQuery, SparqlUpdate, DatasetExport, DatasetTransactor and DatasetTx</description>
+  >Named-graph-addressed dataset ports: GraphStore, SparqlQuery, SparqlUpdate, DatasetExport, GraphImport, PrefixedGraphImport, GraphExport, DatasetTransactor and DatasetTx</description>
 
 	<dependencies>
 		<!-- RDF Terms data model -->
