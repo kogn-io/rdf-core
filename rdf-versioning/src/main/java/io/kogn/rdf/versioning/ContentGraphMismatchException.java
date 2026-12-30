@@ -18,7 +18,7 @@ import io.kogn.rdf.terms.RDFTerm;
  * dataset. This is a mismatch between the caller's configuration and the stored data,
  * not a failure of the store: it extends {@link IllegalStateException}, and retrying
  * the same call cannot succeed. {@link VersioningMaintenance#moveContentGraph} throws it as
- * well, if the dataset is not bound to the graph the move starts from.</p>
+ * well, if the dataset records another content graph than the one the move starts from.</p>
  *
  * <p>The terms it carries are not serializable; after Java deserialization
  * {@link #requested()} and {@link #recorded()} return {@code null}, the message
