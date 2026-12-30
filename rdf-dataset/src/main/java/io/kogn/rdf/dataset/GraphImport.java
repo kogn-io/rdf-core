@@ -24,6 +24,9 @@ import io.kogn.rdf.terms.IRI;
  * TriG or N-Quads, which {@link DatasetExport} also writes, carries graph names a single
  * {@link Graph} has no place for and needs a different result.</p>
  *
+ * <p><strong>The prefixes are dropped.</strong> A graph has no place for the prefixes a document
+ * declares; {@link PrefixedGraphImport} returns them beside the graph.</p>
+ *
  * <p><strong>The stream belongs to the caller.</strong> Implementations read it up to the end of
  * the document, or up to the point where the import fails, but never close it — opening and
  * closing it is the caller's business, as for {@link DatasetExport}. A typical call therefore

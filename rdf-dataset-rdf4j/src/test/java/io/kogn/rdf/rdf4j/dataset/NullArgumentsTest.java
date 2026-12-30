@@ -323,6 +323,11 @@ class NullArgumentsTest {
 
     assertThatThrownBy(() -> graphImport.readTurtle(null, GRAPH)).isExactlyInstanceOf(NullPointerException.class);
     assertThatThrownBy(() -> graphImport.readTurtle(in, null)).isExactlyInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> graphImport.readTurtleWithPrefixes(null)).isExactlyInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> graphImport.readTurtleWithPrefixes(null, GRAPH))
+        .isExactlyInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> graphImport.readTurtleWithPrefixes(in, null))
+        .isExactlyInstanceOf(NullPointerException.class);
     assertThat(in.available()).isEqualTo(1);
   }
 

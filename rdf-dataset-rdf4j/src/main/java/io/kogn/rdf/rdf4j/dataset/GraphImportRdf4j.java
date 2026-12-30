@@ -12,6 +12,8 @@ import java.net.URISyntaxException;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
 
 import org.eclipse.rdf4j.common.net.ParsedIRI;
@@ -23,6 +25,8 @@ import org.eclipse.rdf4j.rio.helpers.AbstractRDFHandler;
 import org.eclipse.rdf4j.rio.turtle.TurtleParser;
 
 import io.kogn.rdf.dataset.GraphImport;
+import io.kogn.rdf.dataset.PrefixedGraph;
+import io.kogn.rdf.dataset.PrefixedGraphImport;
 import io.kogn.rdf.dataset.RDFImportException;
 import io.kogn.rdf.rdf4j.internal.RDF4JConverters;
 import io.kogn.rdf.terms.BlankNodeOrIRI;
@@ -31,7 +35,8 @@ import io.kogn.rdf.terms.IRI;
 import io.kogn.rdf.terms.SimpleRdf;
 
 /**
- * RDF4J-based implementation of {@link GraphImport}, parsing with RDF4J's Turtle parser.
+ * RDF4J-based implementation of {@link GraphImport} and {@link PrefixedGraphImport}, parsing with
+ * RDF4J's Turtle parser.
  *
  * <p>Unlike the other wrappers of this package it needs no {@code Repository}: parsing touches no
  * store, so the port is stateless and one instance can serve any number of threads.</p>
@@ -60,8 +65,13 @@ import io.kogn.rdf.terms.SimpleRdf;
  * ({@code RDF4JConverters.requireRDF11Term}); that message names the line the parser had
  * reached. Either way a document fails at its first such content, not after it has been read
  * completely.</p>
+ *
+ * <p><strong>Prefixes.</strong> RDF4J's parser takes any text before the colon as a prefix name. The
+ * forms that report the prefixes check each declaration by the rule {@link GraphExportRdf4j}
+ * applies; {@code readTurtle}, which drops them, does not. A prefix the parser knows without a
+ * declaration, such as {@code xsd}, is not reported.</p>
  */
-public class GraphImportRdf4j implements GraphImport {
+public class GraphImportRdf4j implements GraphImport, PrefixedGraphImport {
 
   private static final SimpleRdf TERMS = new SimpleRdf();
   private static final int BYTE_ORDER_MARK = 0xFEFF;
@@ -77,7 +87,7 @@ public class GraphImportRdf4j implements GraphImport {
   public Graph readTurtle(final InputStream in, final IRI base) {
     Objects.requireNonNull(in, "in must not be null");
     Objects.requireNonNull(base, "base must not be null");
-    return parse(in, requireAbsolute(base));
+    return parse(in, requireAbsolute(base), new GraphCollector()).graph;
   }
 
   /**
@@ -90,21 +100,33 @@ public class GraphImportRdf4j implements GraphImport {
   @Override
   public Graph readTurtle(final InputStream in) {
     Objects.requireNonNull(in, "in must not be null");
-    return parse(in, null);
+    return parse(in, null, new GraphCollector()).graph;
+  }
+
+  @Override
+  public PrefixedGraph readTurtleWithPrefixes(final InputStream in, final IRI base) {
+    Objects.requireNonNull(in, "in must not be null");
+    Objects.requireNonNull(base, "base must not be null");
+    return parse(in, requireAbsolute(base), new PrefixCollector()).result();
+  }
+
+  @Override
+  public PrefixedGraph readTurtleWithPrefixes(final InputStream in) {
+    Objects.requireNonNull(in, "in must not be null");
+    return parse(in, null, new PrefixCollector()).result();
   }
 
   /**
-   * Parses the document; the one path behind both forms of {@code readTurtle}.
+   * Parses the document; the one path behind every operation.
    *
    * @param in the caller's stream, already checked for {@code null}
    * @param baseIRI the absolute base IRI, already checked, or {@code null} for none
-   * @return the graph of the complete document
+   * @param collector takes up what the parser reports
+   * @return the collector, holding the complete document
    * @throws RDFImportException if the import fails for any reason
    */
-  private static Graph parse(final InputStream in, final String baseIRI) {
-    final Graph graph = TERMS.createGraph();
+  private static <C extends GraphCollector> C parse(final InputStream in, final String baseIRI, final C collector) {
     final RDFParser parser = new GuardedTurtleParser();
-    final GraphCollector collector = new GraphCollector(graph);
     parser.setRDFHandler(collector);
     parser.setParseLocationListener(collector::locate);
     try {
@@ -120,7 +142,7 @@ public class GraphImportRdf4j implements GraphImport {
       // call.
       throw new RDFImportException(FAILED + e.getMessage(), e);
     }
-    return graph;
+    return collector;
   }
 
   /**
@@ -166,14 +188,10 @@ public class GraphImportRdf4j implements GraphImport {
   }
 
   /** Adds every statement the parser reports to the result graph, rejecting triple terms. */
-  private static final class GraphCollector extends AbstractRDFHandler {
+  private static class GraphCollector extends AbstractRDFHandler {
 
-    private final Graph graph;
+    final Graph graph = TERMS.createGraph();
     private long line = -1;
-
-    GraphCollector(final Graph graph) {
-      this.graph = graph;
-    }
 
     /**
      * Records where the parser is, for the message of a rejection.
@@ -191,11 +209,42 @@ public class GraphImportRdf4j implements GraphImport {
         RDF4JConverters.requireRDF11Term(statement.getSubject(), "subject");
         RDF4JConverters.requireRDF11Term(statement.getObject(), "object of " + statement.getPredicate());
       } catch (final IllegalStateException e) {
-        final String where = line < 0 ? "" : " [line " + line + "]";
-        throw new RDFImportException(FAILED + e.getMessage() + where, e);
+        throw rejection(e);
       }
       graph.add((BlankNodeOrIRI) RDF4JValues.toTerm(statement.getSubject(), TERMS),
           (IRI) RDF4JValues.toTerm(statement.getPredicate(), TERMS), RDF4JValues.toTerm(statement.getObject(), TERMS));
+    }
+
+    /**
+     * Turns the refusal of content into the failure of the import, naming the line.
+     *
+     * @param cause the refusal
+     * @return the exception to throw
+     */
+    final RDFImportException rejection(final RuntimeException cause) {
+      final String where = line < 0 ? "" : " [line " + line + "]";
+      return new RDFImportException(FAILED + cause.getMessage() + where, cause);
+    }
+  }
+
+  /** Also takes up the prefixes, rejecting a declaration the export would refuse. */
+  private static final class PrefixCollector extends GraphCollector {
+
+    private final Map<String, String> prefixes = new LinkedHashMap<>();
+
+    @Override
+    public void handleNamespace(final String prefix, final String namespace) {
+      try {
+        Prefixes.requireValid(prefix, namespace);
+      } catch (final IllegalArgumentException e) {
+        throw rejection(e);
+      }
+      // a later declaration replaces the namespace and keeps the place of the first
+      prefixes.put(prefix, namespace);
+    }
+
+    PrefixedGraph result() {
+      return new PrefixedGraph(graph, prefixes);
     }
   }
 
