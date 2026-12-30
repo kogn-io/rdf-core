@@ -10,7 +10,9 @@ import org.eclipse.rdf4j.model.Resource;
 import org.eclipse.rdf4j.repository.Repository;
 import org.eclipse.rdf4j.repository.RepositoryConnection;
 import org.eclipse.rdf4j.rio.RDFFormat;
+import org.eclipse.rdf4j.rio.RDFWriter;
 import org.eclipse.rdf4j.rio.Rio;
+import org.eclipse.rdf4j.rio.turtle.TurtleWriterSettings;
 
 import io.kogn.rdf.dataset.DatasetExport;
 import io.kogn.rdf.dataset.RdfExportException;
@@ -40,6 +42,11 @@ import io.kogn.rdf.terms.IRI;
  * {@code GraphStoreRdf4j} reports, which do fold inferred statements in; the
  * {@code MemoryStore}/{@code NativeStore} configurations this library ships never infer, so
  * the two views coincide today.</p>
+ *
+ * <p><strong>Literals are written in full.</strong> RDF4J's Turtle and TriG writers abbreviate
+ * numbers and booleans by default and normalize them on the way ({@code "042"^^xsd:integer} becomes
+ * {@code 42}). That is switched off here, so such a literal is written quoted and with its
+ * datatype.</p>
  *
  * <p><strong>Namespaces travel along.</strong> {@code export} hands the writer every
  * namespace declaration the repository knows, so a Turtle or TriG dump carries {@code @prefix}
@@ -104,7 +111,11 @@ public class DatasetExportRdf4j implements DatasetExport {
   private void writeTo(final OutputStream out, final RdfFormat format, final Resource... contexts) {
     Connections.using(repository, conn -> {
       try {
-        conn.export(Rio.createWriter(toRDF4JFormat(format), out), contexts);
+        final RDFWriter writer = Rio.createWriter(toRDF4JFormat(format), out);
+        // on by default, it rewrites numbers and booleans to their canonical form ("042" to 42);
+        // the TriG writer extends the Turtle writer, the other two do not know the setting
+        writer.getWriterConfig().set(TurtleWriterSettings.ABBREVIATE_NUMBERS, false);
+        conn.export(writer, contexts);
         return null;
       } catch (final RuntimeException e) {
         // RDFHandlerException is where Rio wraps the sink's IOException; RepositoryException can
