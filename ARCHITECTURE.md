@@ -572,7 +572,7 @@ Settled semantics worth knowing before consuming it:
   value node.** RDF4J can lose the result for one of them if a property shape
   checks its value nodes by further property shapes, which ordinary shapes do.
   Inside `sh:or`, `sh:qualifiedValueShape` or two nested `sh:not` the report can then
-  conform wrongly; elsewhere it lacks a result, and inside a single `sh:not` it can
+  conform wrongly; elsewhere it lacks a result, and inside `sh:not` it can also
   hold a violation that is none. One target node is enough if two of its value nodes
   share a node in turn. The defect depends on the data, so such shapes are not
   rejected; the class Javadoc has examples.
