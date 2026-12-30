@@ -80,6 +80,7 @@ import io.kogn.rdf.terms.Literal;
 import io.kogn.rdf.terms.RDFTerm;
 import io.kogn.rdf.terms.ReadableGraph;
 import io.kogn.rdf.terms.Triple;
+import io.kogn.rdf.terms.vocab.VocabXsd;
 
 /**
  * Tests for the RDF4J dataset port implementations.
@@ -96,6 +97,7 @@ class DatasetRdf4jTest {
   private static final IRI SUBJECT = RDF4JIRI.of("https://example.org/subject");
   private static final IRI PREDICATE = RDF4JIRI.of("https://example.org/predicate");
   private static final IRI OBJECT = RDF4JIRI.of("https://example.org/object");
+  private static final IRI XSD_DOUBLE = RDF4JIRI.of("http://www.w3.org/2001/XMLSchema#double");
 
   @BeforeEach
   void setUp() {
@@ -1084,6 +1086,68 @@ class DatasetRdf4jTest {
       final Model parsed = parse(out, RDFFormat.NQUADS);
       assertThat(parsed).hasSize(1);
       assertThat(parsed.contexts()).extracting(Resource::stringValue).containsExactly(GRAPH_1.getIRIString());
+    }
+
+    /**
+     * Literals a Turtle document can abbreviate, in lexical forms the abbreviation would not keep,
+     * next to the canonical form of the same value where the two could merge into one.
+     */
+    private Graph literalsWithNonCanonicalForms() {
+      final Graph graph = rdf.createGraph();
+      Stream.of(rdf.createLiteral("042", VocabXsd.INTEGER), rdf.createLiteral("42", VocabXsd.INTEGER),
+          rdf.createLiteral("+7", VocabXsd.INTEGER), rdf.createLiteral("1.50", VocabXsd.DECIMAL),
+          rdf.createLiteral("1.5", VocabXsd.DECIMAL), rdf.createLiteral("1e0", XSD_DOUBLE),
+          rdf.createLiteral("1.0E0", XSD_DOUBLE), rdf.createLiteral("INF", XSD_DOUBLE),
+          rdf.createLiteral("1", VocabXsd.BOOLEAN), rdf.createLiteral("true", VocabXsd.BOOLEAN),
+          rdf.createLiteral("042"), rdf.createLiteral("line\n\"quoted\"\ttab\r\\"), rdf.createLiteral("042", "de-AT"))
+          .forEach(literal -> graph.add(rdf.createTriple(SUBJECT, PREDICATE, literal)));
+      return graph;
+    }
+
+    private void assertHoldsExactly(final Model parsed, final Graph stored) {
+      assertThat(parsed.stream().map(st -> RDF4JValues.toTerm(st.getObject()).ntriplesString()).toList())
+          .containsExactlyInAnyOrderElementsOf(stored.stream().map(t -> t.getObject().ntriplesString()).toList());
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(RdfFormat.class)
+    @DisplayName("a single named graph read back holds the stored literals, lexical form and datatype unchanged")
+    void exportNamedGraph_keepsTheLexicalFormOfLiterals(final RdfFormat format) throws IOException {
+      // given
+      final Graph stored = literalsWithNonCanonicalForms();
+      store.add(GRAPH_1, stored);
+      final ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+      // when
+      export.export(out, format, GRAPH_1);
+
+      // then
+      assertHoldsExactly(parse(out, toRio(format)), stored);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(value = RdfFormat.class, names = {"TRIG", "NQUADS"})
+    @DisplayName("a whole dataset read back holds the stored literals, lexical form and datatype unchanged")
+    void exportDataset_keepsTheLexicalFormOfLiterals(final RdfFormat format) throws IOException {
+      // given
+      final Graph stored = literalsWithNonCanonicalForms();
+      store.add(GRAPH_1, stored);
+      final ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+      // when
+      export.export(out, format);
+
+      // then
+      assertHoldsExactly(parse(out, toRio(format)), stored);
+    }
+
+    private RDFFormat toRio(final RdfFormat format) {
+      return switch (format) {
+      case TURTLE -> RDFFormat.TURTLE;
+      case NTRIPLES -> RDFFormat.NTRIPLES;
+      case TRIG -> RDFFormat.TRIG;
+      case NQUADS -> RDFFormat.NQUADS;
+      };
     }
 
     @Test

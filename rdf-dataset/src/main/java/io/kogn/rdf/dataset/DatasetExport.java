@@ -25,6 +25,10 @@ import io.kogn.rdf.terms.IRI;
  * with its other work can take one inside a transaction with {@link DatasetTx#snapshot(IRI)} and
  * serialize the returned graph afterwards. See ADR-0013.</p>
  *
+ * <p><strong>Literals stay as they are.</strong> In every format a literal keeps its lexical form
+ * and its datatype: {@code "042"^^xsd:integer} is not written as {@code 42}, and two literals that
+ * differ only in their lexical form stay two.</p>
+ *
  * <p><strong>The stream belongs to the caller.</strong> Implementations write to it and flush
  * what they wrote before returning, but never close it — closing (and opening) is the caller's
  * business, since only the caller knows whether the stream is a file, a socket or a response

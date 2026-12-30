@@ -309,7 +309,9 @@ public member names an RDF4J type:
   build a store; assembling one is the hosting adapter's job (below).
 - `DatasetExportRdf4j` streams: `RepositoryConnection#export` feeds a `Rio`
   writer that writes straight to the caller's stream, so no intermediate `Model`
-  is built and a dataset larger than memory can still be dumped. The four writer
+  is built and a dataset larger than memory can still be dumped. The Turtle and
+  TriG writers' abbreviation of numbers and booleans is switched off, because it
+  normalizes them and a literal has to keep its lexical form. The four writer
   modules that serve `RdfFormat` are runtime dependencies, resolved through
   `Rio`'s `ServiceLoader` registry.
 - `GraphImportRdf4j` is the one class here without a `Repository`: it runs a
