@@ -1716,6 +1716,35 @@ class DatasetLifecycleRdf4jTest {
     }
 
     @Test
+    @DisplayName("a dataset being deleted is never named by both listings, nor as usable once the delete has begun")
+    void listings_whileDeleting_doNotOverlap() {
+      final List<Set<DatasetId>> usable = new ArrayList<>();
+      final List<Set<DatasetId>> leftovers = new ArrayList<>();
+      final Runnable takeListings = () -> { // from another thread, as a concurrent caller would
+        usable.add(CompletableFuture.supplyAsync(() -> lifecycle.list()).join());
+        leftovers.add(CompletableFuture.supplyAsync(() -> lifecycle.listDeletionLeftovers()).join());
+      };
+      final DatasetLifecycleRdf4j lc = seeding(new DatasetStorage(root) {
+        @Override
+        void deleteDirectory(final DatasetId toDelete) {
+          takeListings.run(); // marked, content still there
+          super.deleteDirectory(toDelete);
+          takeListings.run(); // directory gone, delete not finished
+          directory.toFile().mkdir();
+          takeListings.run(); // the moment between removing the marker and the directory
+          super.deleteDirectory(toDelete);
+        }
+      }, graphStore -> {
+      }, DatasetLifecycleRdf4j::shutDownIfInitialized);
+      lc.acquire(id).close();
+
+      lc.delete(id);
+
+      assertThat(usable).containsExactly(Set.of(), Set.of(), Set.of());
+      assertThat(leftovers).containsExactly(Set.of(id), Set.of(), Set.of(id));
+    }
+
+    @Test
     @DisplayName("a creation whose rollback fails as well is a leftover, for this instance and after a restart")
     void rollbackFails_isALeftover() {
       final AtomicBoolean failing = new AtomicBoolean(true);
