@@ -40,9 +40,12 @@ extensions have no representation in `rdf-terms`:
 A dataset hosted by `rdf-dataset-hosting-rdf4j` takes no such content in: a SPARQL
 update that would store some fails with a `SparqlEvaluationException`, whether the
 content comes from the update itself, a `LOAD`ed document or another graph, and
-`SILENT` does not hide it. In `INSERT DATA` or a `LOAD`ed document, a literal that
-names `rdf:dirLangString` but has no language tag is not refused: RDF4J's parser
-turns it into an `xsd:string` literal before it reaches the store. A `Repository` you bring yourself, wrapped by
+`SILENT` does not hide it. The same goes for a literal whose language tag ends in
+`--ltr` or `--rtl`, as `STRLANG("x", "en--ltr")` creates one: RDF4J's persistent
+store would read it back as a directional language string. In `INSERT DATA` or a
+`LOAD`ed document, a literal that names `rdf:dirLangString` but has no language tag
+is not refused: RDF4J's parser turns it into an `xsd:string` literal before it
+reaches the store. A `Repository` you bring yourself, wrapped by
 `rdf-dataset-rdf4j`, is not checked: there a SPARQL update stores such content,
 and keeping it out is the caller's responsibility. The `rdf-terms`
 factories reject `rdf:dirLangString` as a plain datatype, and the RDF4J modules
@@ -59,7 +62,8 @@ syntax if the store holds such a term.
 
 A SPARQL update also stores terms that are within the data model but that
 `GraphStore#add` rejects on the RDF4J backend, hosted or not: an ill-typed literal, an
-invalid language tag, an IRI with a space. Reading one back into a graph —
+invalid language tag (hosted: unless it ends in `--ltr` or `--rtl`, see above), an
+IRI with a space. Reading one back into a graph —
 `snapshot`, `match`, `construct` — fails with an `IllegalStateException` that names the
 term; `select` returns it, so a query can find it and an update remove it.
 

@@ -428,7 +428,9 @@ Settled semantics worth knowing before consuming it:
   keeping the store from being evicted underneath it.
 - **A hosted store takes in no RDF 1.2 terms.** The RDF4J adapter wraps the store
   it builds in a sail (`RDF11Sail`) that refuses to add a statement whose object is
-  a triple term or a directional language string. It is the one place every write
+  a triple term or a directional language string, or a literal whose language tag
+  ends in `--ltr` or `--rtl` (`STRLANG("x", "en--ltr")`), which a `NativeStore` reads
+  back as a directional language string. It is the one place every write
   passes — `INSERT DATA`, `INSERT … WHERE`, `LOAD`, `ADD`/`COPY`/`MOVE` — and the
   one that exists only where this library builds the store: the content adapters
   over a caller-supplied `Repository` check nothing on write. The caller sees a
