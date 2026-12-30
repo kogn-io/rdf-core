@@ -134,7 +134,7 @@ import io.kogn.rdf.terms.SimpleRdf;
  *       [ sh:path ex:mail ; sh:minCount 1 ] )}, and two persons share an address without a city. If
  *       only the first has an e-mail address, the report conforms, although the second violates the
  *       shape. The same can happen inside {@code sh:qualifiedValueShape} and where one {@code sh:not}
- *       is nested in another. A single {@code sh:not} can instead turn the lost result into a
+ *       is nested in another. Inside {@code sh:not} the lost result can also turn into a
  *       violation that is none. Outside such constructs the report usually still does not conform, but
  *       lacks the result for one of the focus nodes.
  *       <br>One target node is enough: its value nodes are the focus nodes of the nested property
