@@ -84,6 +84,8 @@ public interface SparqlQuery {
    * @throws NullPointerException if {@code sparql} is {@code null}
    * @throws IllegalArgumentException if {@code sparql} is empty or blank, or is a valid query but
    *     not a {@code SELECT}
+   * @throws IllegalStateException if a result row binds an RDF 1.2 triple term or directional
+   *     language string
    * @throws MalformedSparqlException if the SPARQL string is syntactically invalid
    * @throws SparqlEvaluationException if the SPARQL string is well-formed but the backend fails
    *     while evaluating it
@@ -111,6 +113,8 @@ public interface SparqlQuery {
    * @throws IllegalArgumentException if {@code sparql} is empty or blank, or is a valid query but
    *     not a {@code SELECT}, or the backend rejects a term of {@code bindings} (see
    *     {@link GraphStore})
+   * @throws IllegalStateException if a result row binds an RDF 1.2 triple term or directional
+   *     language string
    * @throws MalformedSparqlException if the SPARQL string is syntactically invalid
    * @throws SparqlEvaluationException if the SPARQL string is well-formed but the backend fails
    *     while evaluating it
@@ -130,6 +134,8 @@ public interface SparqlQuery {
    * @throws NullPointerException if {@code sparql} is {@code null}
    * @throws IllegalArgumentException if {@code sparql} is empty or blank, or is a valid query but
    *     not a {@code CONSTRUCT}
+   * @throws IllegalStateException if the result holds an RDF 1.2 triple term or directional
+   *     language string, or a term the backend rejects
    * @throws MalformedSparqlException if the SPARQL string is syntactically invalid
    * @throws SparqlEvaluationException if the SPARQL string is well-formed but the backend fails
    *     while evaluating it
@@ -157,6 +163,8 @@ public interface SparqlQuery {
    * @throws IllegalArgumentException if {@code sparql} is empty or blank, or is a valid query but
    *     not a {@code CONSTRUCT}, or the backend rejects a term of {@code bindings} (see
    *     {@link GraphStore})
+   * @throws IllegalStateException if the result holds an RDF 1.2 triple term or directional
+   *     language string, or a term the backend rejects
    * @throws MalformedSparqlException if the SPARQL string is syntactically invalid
    * @throws SparqlEvaluationException if the SPARQL string is well-formed but the backend fails
    *     while evaluating it

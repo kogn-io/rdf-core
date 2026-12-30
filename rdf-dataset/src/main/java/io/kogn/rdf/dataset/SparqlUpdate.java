@@ -65,8 +65,12 @@ import io.kogn.rdf.terms.RDFTerm;
  * literal, an invalid language tag or an IRI with a space. {@link GraphStore#snapshot},
  * {@link DatasetTx#match} and {@link SparqlQuery#construct} then fail with an
  * {@link IllegalStateException} that names the term, while {@link SparqlQuery#select} returns it.
- * A {@code DELETE WHERE} whose pattern matches the triple removes it; {@code DELETE DATA} does so
- * only where SPARQL can write the term, which it cannot for an IRI with a space.</p>
+ * A {@code DELETE WHERE} whose pattern matches the triple removes it; {@code DELETE DATA} cannot
+ * name every such term, an IRI with a space for one.</p>
+ *
+ * <p>An update can also create a named graph whose IRI the backend rejects. Naming that graph in
+ * a call of another port is an {@link IllegalArgumentException}; a query or update with a variable
+ * for the graph still reaches it.</p>
  */
 public interface SparqlUpdate {
 

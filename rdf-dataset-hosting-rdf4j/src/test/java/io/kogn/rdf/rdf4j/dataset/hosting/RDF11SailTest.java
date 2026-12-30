@@ -335,6 +335,22 @@ class RDF11SailTest {
     }
   }
 
+  @ParameterizedTest
+  @EnumSource(Store.class)
+  @DisplayName("a hosted dataset stores an ill-typed literal, which is RDF 1.1, and names it when read into a graph")
+  void hostedDatasetTakesAnIllTypedLiteral(final Store kind) {
+    lifecycle = new DatasetLifecycleRdf4j(new DatasetStoreConfig(kind.persistence), tmp.resolve("hosted"));
+    try (DatasetHandle dataset = lifecycle.acquire(new DatasetId("d"))) {
+      dataset.sparqlUpdate()
+          .update("INSERT DATA { GRAPH <" + EX + "g> { <" + EX + "s> <" + EX
+              + "p> \"abc\"^^<http://www.w3.org/2001/XMLSchema#integer> } }");
+
+      assertThatThrownBy(() -> dataset.graphStore().snapshot(GRAPH)).isExactlyInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("\"abc\"^^");
+      assertThat(dataset.sparqlQuery().select("SELECT ?o { GRAPH ?g { ?s ?p ?o } }")).hasSize(1);
+    }
+  }
+
   private static String exported(final DatasetExport export) {
     final ByteArrayOutputStream out = new ByteArrayOutputStream();
     export.export(out, RdfFormat.NQUADS);

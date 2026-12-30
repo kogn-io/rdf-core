@@ -152,7 +152,7 @@ concern:
   says that it did, and a write has been applied then. If the operation failed
   too, its own exception is the one thrown and the failed close is attached as
   suppressed. What stays outside that translation are
-  defects of the call, which keep their own types and are not worth a retry: a
+  defects of the call or of the stored content, which keep their own types and are not worth a retry: a
   term that cannot be converted, a `NullPointerException` for a `null` argument,
   an `IllegalArgumentException` for an empty or blank SPARQL string or a query of
   the wrong form, and the `IllegalStateException` for an RDF 1.2 triple term or directional language
