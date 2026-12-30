@@ -51,11 +51,9 @@ public interface VersioningMaintenance {
    * to {@code to} commits before it. Every operation of {@link ResourceVersioning} reads the
    * binding, so one that is still open when the move commits fails the same way and has written
    * nothing to the old graph. A write past the library that does not read the binding is not
-   * protected. If it commits after the move, whatever it adds to or clears in either graph takes
-   * effect on the moved dataset: triples added to {@code from} stay behind there, triples added to
-   * {@code to} join the content graph, and a clear of {@code to} removes the content just moved. Run
-   * the move while no other writer is active. The content graph is held in memory during the move,
-   * and the cost grows with its size.</p>
+   * protected: it can commit after the move without an error and then acts on the graphs it
+   * addresses in the state the move left them in. Run the move while no other writer is active.
+   * The content graph is held in memory during the move, and the cost grows with its size.</p>
    *
    * @param tx the caller's open transaction; must not be {@code null}
    * @param from the content graph the dataset is bound to; must not be {@code null} and its IRI

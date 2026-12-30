@@ -38,7 +38,7 @@ the way would switch versioning on as a side effect.
 drafts, or into parts of one, and nothing could separate the two again. A caller
 who wants the merge empties or moves the target itself first.
 
-**The move conflicts with every concurrent change of the content graph.** It
+**The move fails if a change of the content graph commits before it.** It
 reads that graph as a whole, deliberately, where the other operations read only
 the patterns of their proxy IRI. Every other operation reads the binding the move
 replaces, so one still open when the move commits fails.
@@ -50,11 +50,10 @@ replaces, so one still open when the move commits fails.
   graph and are untouched; revision tokens stay valid across a move.
 - Instances bound to the old IRI fail from the commit on. Queries that name the
   old graph are the application's to change.
-- A write past the library that does not read the binding and commits after the
-  move takes effect on the moved dataset, and the library cannot see it: triples
-  added to the old graph stay behind, triples added to the target join the
-  content graph, and a clear of the target removes the content just moved. The
-  move is to run while no other writer is active.
+- A write past the library that does not read the binding is not protected: it
+  can commit after the move without an error and then acts on the graphs it
+  addresses in the state the move left them in. The move is to run while no other
+  writer is active.
 - A triple the backend rejects on reading, or one outside RDF 1.1, as a SPARQL
   update can store it, blocks the move until it is removed.
 - The content graph is held in memory during the move. That is accepted for a
