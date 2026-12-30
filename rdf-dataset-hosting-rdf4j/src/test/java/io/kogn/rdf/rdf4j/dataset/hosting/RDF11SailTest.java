@@ -418,8 +418,24 @@ class RDF11SailTest {
     assertOnlyPresentContent();
     assertThat(count(LEGACY)).isEqualTo(1L);
 
+    update("DELETE DATA { GRAPH <" + EX + "legacy> { <" + EX + "s> <" + EX + "p> \"x\"@" + tag + " } }");
+    assertThat(count(LEGACY)).isEqualTo(1L);
     update("DELETE WHERE { GRAPH <" + EX + "legacy> { ?s ?p ?o } }");
     assertThat(count(LEGACY)).isZero();
+  }
+
+  @ParameterizedTest
+  @EnumSource(Store.class)
+  @DisplayName("a tag that is a base direction alone, stored earlier, goes when its graph is cleared")
+  void legacyDirectionAloneIsCleared(final Store kind) {
+    open(kind);
+    Repositories.consume(new SailRepository(store),
+        conn -> conn.prepareUpdate(insertWithTag("--ltr", "legacy")).execute());
+
+    new GraphStoreRdf4j(repository).clear(LEGACY);
+
+    assertThat(count(LEGACY)).isZero();
+    assertOnlyPresentContent();
   }
 
   @ParameterizedTest(name = "{1} on {0}")

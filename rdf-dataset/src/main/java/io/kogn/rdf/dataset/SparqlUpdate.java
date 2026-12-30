@@ -53,18 +53,27 @@ import io.kogn.rdf.terms.RDFTerm;
  * RDF 1.2 triple term or directional language string (see {@link io.kogn.rdf.terms}) depends on
  * the store. One that this library's hosting adapter builds ({@code rdf-dataset-hosting-rdf4j})
  * refuses it: the update fails with a {@link SparqlEvaluationException}, even where it is marked
- * {@code SILENT}. It also refuses a literal whose language tag ends in {@code --ltr} or
- * {@code --rtl}, as {@code STRLANG("x", "en--ltr")} creates one, because RDF4J's persistent store
- * reads it back as a directional language string. A store the caller supplies is not checked, and
- * keeping it within the data model is the caller's responsibility. Reading such content back through
+ * {@code SILENT}. A store the caller supplies is not checked, and keeping it within the data model
+ * is the caller's responsibility. Reading such content back through
  * {@link GraphStore#snapshot(io.kogn.rdf.terms.IRI)}, {@link DatasetTx#match} or
  * {@link SparqlQuery} fails with an {@link IllegalStateException};
  * {@link DatasetExport} writes it out as it is. An update can also remove it again, by naming it
  * ({@code DELETE DATA}) or by a pattern that matches it ({@code DELETE WHERE}).</p>
  *
+ * <p><strong>A language tag that ends in a base direction.</strong>
+ * {@code STRLANG("x", "en--ltr")} creates a literal without a base direction whose language tag ends
+ * in {@code --ltr} (or {@code --rtl}). A hosted store refuses it like a directional language string.
+ * In a store the caller supplies, or one that already holds it, what a read returns depends on the
+ * store: RDF4J's {@code NativeStore} returns a directional language string, which the reads above
+ * reject, its {@code MemoryStore} the invalid language tag, to which the next paragraph applies.
+ * {@code DELETE DATA} does not match such a literal and leaves it in place without an error;
+ * {@code DELETE WHERE} with a variable for it removes it. If the tag is the ending alone
+ * ({@code "--ltr"}), a {@code NativeStore} cannot read the literal at all, and only clearing the
+ * graph removes it.</p>
+ *
  * <p><strong>Terms the backend rejects on write.</strong> An update is not held to the checks of
  * {@link GraphStore#add}. On the RDF4J backend, in a hosted store too, it stores an ill-typed
- * literal, an invalid language tag (but for the endings named above) or an IRI with a space.
+ * literal, an invalid language tag (other than the one above) or an IRI with a space.
  * {@link GraphStore#snapshot}, {@link DatasetTx#match} and {@link SparqlQuery#construct} then fail
  * with an {@link IllegalStateException} that names the term, while {@link SparqlQuery#select} returns it.
  * A {@code DELETE WHERE} whose pattern matches the triple removes it; {@code DELETE DATA} cannot
