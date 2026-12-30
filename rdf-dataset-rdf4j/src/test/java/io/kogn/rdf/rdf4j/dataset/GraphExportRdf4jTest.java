@@ -285,6 +285,25 @@ class GraphExportRdf4jTest {
     assertThat(out.size()).isZero();
   }
 
+  static Stream<Arguments> brokenTerms() {
+    return new GraphExportRdf4j().mediaTypes()
+        .stream()
+        .flatMap(type -> Stream
+            .of(new ForeignBlankNode(null), new ForeignIRI(null), new ForeignLiteral(null, XSD + "string", null))
+            .map(term -> Arguments.of(type, term)));
+  }
+
+  @ParameterizedTest
+  @MethodSource("brokenTerms")
+  @DisplayName("a null inside a term of the graph is a NullPointerException before the first byte")
+  void refusesNullInsideTheGraph(final String mediaType, final RDFTerm term) {
+    final RecordingStream out = new RecordingStream();
+    final Graph graph = graph(literal("fine"), term);
+
+    assertThatThrownBy(() -> export.write(out, graph, mediaType, Map.of())).isInstanceOf(NullPointerException.class);
+    assertThat(out.size()).isZero();
+  }
+
   // --- the stream -----------------------------------------------------------------------------
 
   static Stream<String> allMediaTypes() {

@@ -60,7 +60,7 @@
       <groupId>org.eclipse.rdf4j</groupId>
       <artifactId>rdf4j-common-io</artifactId>
     </dependency>
-    <!-- Compile scope, unlike the other writer modules below: GraphImportRdf4j subclasses its
+    <!-- Compile scope, unlike the TriG and N-Quads writer modules below: GraphImportRdf4j subclasses its
          TurtleParser to refuse literals the data model cannot hold, which Rio would otherwise
          rewrite before any handler sees them. It also serves DatasetExport's Turtle writer, and
          DatasetExportRdf4j sets one of its TurtleWriterSettings, and GraphExportRdf4j subclasses
