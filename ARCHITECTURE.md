@@ -311,9 +311,10 @@ public member names an RDF4J type:
   writer that writes straight to the caller's stream, so no intermediate `Model`
   is built and a dataset larger than memory can still be dumped. The Turtle and
   TriG writers' abbreviation of numbers and booleans is switched off, because it
-  normalizes them and a literal has to keep its lexical form. The four writer
-  modules that serve `RdfFormat` are runtime dependencies, resolved through
-  `Rio`'s `ServiceLoader` registry.
+  normalizes them and a literal has to keep its lexical form. The four
+  writers that serve `RdfFormat` are resolved through `Rio`'s `ServiceLoader`
+  registry. Their modules are runtime dependencies, except `rdf4j-rio-turtle`: it
+  is a compile dependency, for that setting and for `GraphImportRdf4j` (below).
 - `GraphImportRdf4j` is the one class here without a `Repository`: it runs a
   subclass of RDF4J's `TurtleParser` (so `rdf4j-rio-turtle` is a compile
   dependency) that refuses directional language strings and a tagless
