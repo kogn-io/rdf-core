@@ -127,7 +127,7 @@ public interface DatasetLifecycle {
    * @param id the dataset identifier; must not be {@code null}
    * @return what happened to the dataset; never {@code null}
    * @throws NullPointerException if {@code id} is {@code null}
-   * @throws RuntimeException if tearing the backing store down fails
+   * @throws RuntimeException if tearing the backing store down fails; an {@link Error} is passed on as well
    */
   DatasetShutdownOutcome shutDown(DatasetId id);
 
@@ -162,7 +162,7 @@ public interface DatasetLifecycle {
    *     locked by another owner of the same storage; the storage is left untouched
    * @throws RuntimeException if shutting the store down fails (its storage is then left
    *     untouched and unmarked), if it cannot be determined whether there is storage to remove,
-   *     or if removing it fails, leaving the dataset half gone
+   *     or if removing it fails, leaving the dataset half gone; an {@link Error} is passed on as well
    */
   void delete(DatasetId id);
 
@@ -232,7 +232,7 @@ public interface DatasetLifecycle {
    *
    * @throws RuntimeException if tearing one or more backing stores down fails, thrown
    *     only after every store has been attempted; it is the first failure, with any
-   *     further ones attached as suppressed exceptions
+   *     further ones attached as suppressed exceptions; an {@link Error} is treated alike
    */
   void shutDownAll();
 }

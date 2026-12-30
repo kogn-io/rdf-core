@@ -199,12 +199,16 @@ import lombok.extern.slf4j.Slf4j;
  * <h2>What the lock covers</h2>
  *
  * <p>The lock is that of the {@link ConcurrentHashMap}, which has one per bin, not one per key. All calls
- * for one id exclude each other, but ids that happen to share a bin do so as well. Creating a store,
- * the on-create hook included, shutting one down and removing its directory all run under it, so any of
- * these can delay an {@link #acquire(DatasetId)}, {@link #shutDown(DatasetId)}, {@link #delete(DatasetId)}
- * or {@link #clearDeletionLeftover(DatasetId)} of an unrelated dataset. Working with a dataset through its
+ * for one id exclude each other, but ids that happen to share a bin do so as well, and while the map
+ * grows, a call for any id may have to wait. Creating a store, the on-create hook included, shutting one
+ * down and removing its directory all run under it, so any of these can delay an
+ * {@link #acquire(DatasetId)}, {@link #shutDown(DatasetId)}, {@link #delete(DatasetId)} or
+ * {@link #clearDeletionLeftover(DatasetId)} of an unrelated dataset. Working with a dataset through its
  * handle takes no such lock. For the expected workload (few datasets, rare creation) that is an
  * acceptable trade for correctness.</p>
+ *
+ * <p>{@link #shutDownAll()} waits for creations still running and, when it empties the cache, for the
+ * lock; it holds up every {@link #acquire(DatasetId)} until it is done.</p>
  */
 @Slf4j
 public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMaintenance {
@@ -453,7 +457,7 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
     requireNotInsideOnCreate("list");
     // the storage alone decides where there is one: an id stays in the cache until its delete has
     // finished, long after its directory has become a deletion leftover
-    return storage != null ? storage.listDatasets() : new HashSet<>(datasets.keySet());
+    return new HashSet<>(storage != null ? storage.listDatasets() : datasets.keySet());
   }
 
   /**
@@ -525,7 +529,7 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
    *
    * <p><strong>Last resort — does not honour open leases.</strong> Unlike
    * {@link #shutDown(DatasetId)} and {@link #delete(DatasetId)}, this method does not
-   * consult {@code leaseCount} or take the lock they run under: it tears every store down
+   * consult {@code leaseCount} or run its teardown under their lock: it tears every store down
    * unconditionally, including ones with an open {@link DatasetHandle}. Any handle
    * still open at that point keeps its {@code closed} flag {@code false} — its
    * accessors do not yet throw — but operating on the now-shut-down store fails

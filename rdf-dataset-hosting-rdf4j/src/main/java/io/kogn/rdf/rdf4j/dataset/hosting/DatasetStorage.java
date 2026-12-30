@@ -118,8 +118,9 @@ class DatasetStorage {
   private final Path root;
 
   /**
-   * Ids whose delete failed in this process, kept beside the on-disk marker so the leftover
-   * stays barred even if writing the marker failed; see the class documentation.
+   * Ids whose delete failed in this process, or is running without a marker on disk; kept beside the
+   * on-disk marker so the leftover stays barred even if writing the marker failed; see the class
+   * documentation.
    */
   private final Set<DatasetId> inProcessDeletionLeftovers = ConcurrentHashMap.newKeySet();
 
@@ -513,6 +514,7 @@ class DatasetStorage {
     } catch (final FileAlreadyExistsException e) {
       // already marked by an earlier failed attempt — fine, this is a retry.
     } catch (final IOException e) {
+      inProcessDeletionLeftovers.add(id); // now, not only once the walk has failed: a listing may come first
       log.warn("Could not write the deletion marker for dataset {}; falling back to in-process tracking, which"
           + " does not survive a process restart.", id.value(), e);
     }
