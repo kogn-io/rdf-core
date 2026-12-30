@@ -369,7 +369,9 @@ Settled semantics worth knowing before consuming it:
   share it across every logical repository that reads or writes
   there; that is also what makes cross-repository reads within a dataset possible
   at all. The lock is process-held, so a second JVM over the same directory fails
-  the same way — no in-process arrangement avoids it.
+  the same way — no in-process arrangement avoids it. Within one process (and class
+  loader) a second lifecycle is refused before RDF4J touches its lock file, because on
+  POSIX systems merely opening and closing that file would release the owner's lock.
 - **`DatasetLifecycleRdf4j` is the sole builder and owner of the `Repository`**
   (a `MemoryStore` for `IN_MEMORY`, a `NativeStore` for `PERSISTENT`); it is
   never handed out. The content ports behind each handle are the `rdf-dataset-rdf4j`

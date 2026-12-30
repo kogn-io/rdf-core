@@ -25,7 +25,7 @@ final class OpeningProcess {
   private OpeningProcess() {
   }
 
-  /** Runs the process to its end; returns {@link #OPENED}, {@link #LOCKED} or whatever else it printed last. */
+  /** Runs the process to its end; returns {@link #OPENED}, {@link #LOCKED} or the failure it met. */
   static String tryToOpen(final Path root, final DatasetId id) {
     try {
       final Process process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
@@ -47,6 +47,8 @@ final class OpeningProcess {
       outcome = OPENED;
     } catch (final DatasetStoreLockedException e) {
       outcome = LOCKED;
+    } catch (final RuntimeException e) {
+      outcome = e.toString().lines().findFirst().orElseThrow(); // shows up in the failed assertion
     }
     lifecycle.shutDownAll();
     System.out.println(outcome);
