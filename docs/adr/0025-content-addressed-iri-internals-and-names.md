@@ -3,7 +3,9 @@
 Status: Accepted (2026-11-19) — supersedes the names and the public surface in
 [ADR-0014](0014-content-addressed-iri-module.md) and the name `generateIri` in
 [ADR-0017](0017-content-addressed-iri-takes-the-base.md); their decisions
-(module, package `sexpr`, the base as an argument) stay valid
+(module, package `sexpr`, the base as an argument) stay valid; its acronym rule
+is corrected by [ADR-0031](0031-rdf4j-adapter-class-ending.md): the classes that
+implement a port on RDF4J end in `Rdf4j`
 
 ## Context
 
