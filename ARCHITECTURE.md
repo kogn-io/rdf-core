@@ -52,9 +52,9 @@ consumer that wires an adapter for a store this library does not host stays on
 The port families are siblings, not layers: `rdf-shacl` and `rdf-cid` each
 depend on `rdf-terms` alone and know nothing about datasets, so validation and
 content addressing are usable without a store and a store is usable without
-either. Wiring validation into the dataset write path is not done here today;
-ADR-0007 explains why validation stands alone, and issue #2 tracks whether an
-optional write-path variant should join it. `rdf-cid` differs from the other two
+either. Validation is not wired into the dataset write path: a caller validates
+before it writes, inside its own transaction. ADR-0007 explains why validation
+stands alone. `rdf-cid` differs from the other two
 families in one respect: it has no adapter, because its algorithm is arithmetic
 over the data model rather than a call into a store (ADR-0014).
 
@@ -571,10 +571,11 @@ Settled semantics worth knowing before consuming it:
 - **A report can conform although the data does not, where two focus nodes share a
   value node.** RDF4J can lose the result for one of them if a property shape
   checks its value nodes by further property shapes, which ordinary shapes do.
-  Inside `sh:or` or `sh:qualifiedValueShape` the report can then conform wrongly;
-  elsewhere it lacks a result, and inside `sh:not` it can hold a violation that is
-  none. The defect depends on the data, so such shapes are not rejected; the class
-  Javadoc has an example.
+  Inside `sh:or`, `sh:qualifiedValueShape` or two nested `sh:not` the report can then
+  conform wrongly; elsewhere it lacks a result, and inside a single `sh:not` it can
+  hold a violation that is none. One target node is enough if two of its value nodes
+  share a node in turn. The defect depends on the data, so such shapes are not
+  rejected; the class Javadoc has examples.
 - **Validation opens no network connection.** A shapes graph may come from an
   untrusted source, so a SPARQL query in it that holds a `SERVICE` call ends the run
   with `ShaclValidationException` before any part of the query is evaluated. The
