@@ -34,7 +34,8 @@
  * <p>Only adding is refused. A persistent dataset that already holds such content opens; the
  * content can be exported and removed ({@code DELETE}, {@code CLEAR},
  * {@link io.kogn.rdf.dataset.GraphStore#clear}), while reading it into the data model fails with an
- * {@link IllegalStateException}. A {@code Repository} the caller builds and hands to the wrappers of
+ * {@link IllegalStateException}. For a language tag as above, {@link io.kogn.rdf.dataset.SparqlUpdate}
+ * names the limits of removing and reading it. A {@code Repository} the caller builds and hands to the wrappers of
  * {@code rdf-dataset-rdf4j} is not checked.</p>
  *
  * <p>A term that is RDF 1.1 but that {@link io.kogn.rdf.dataset.GraphStore#add} rejects, such as an
