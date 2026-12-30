@@ -425,7 +425,8 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
   /**
    * {@inheritDoc}
    *
-   * <p>The identifiers come from the in-memory cache plus every directory under the
+   * <p>For {@code IN_MEMORY} the identifiers are those of the open datasets. For {@code PERSISTENT} they
+   * come from the storage alone, open or not: from every directory under the
    * {@code storageRoot} whose name this lifecycle itself would have produced for the id it
    * decodes to (canonical Base64url of strictly valid UTF-8 that {@link DatasetId} accepts) — a
    * foreign directory such as {@code data} or {@code logs} is skipped. Ids whose storage is empty
@@ -439,11 +440,9 @@ public final class DatasetLifecycleRdf4j implements DatasetLifecycle, DatasetMai
   @Override
   public Set<DatasetId> list() {
     requireNotInsideOnCreate("list");
-    final Set<DatasetId> result = new HashSet<>(datasets.keySet());
-    if (storage != null) {
-      result.addAll(storage.listDatasets());
-    }
-    return result;
+    // the storage alone decides where there is one: an id stays in the cache until its delete has
+    // finished, long after its directory has become a deletion leftover
+    return storage != null ? storage.listDatasets() : new HashSet<>(datasets.keySet());
   }
 
   /**
