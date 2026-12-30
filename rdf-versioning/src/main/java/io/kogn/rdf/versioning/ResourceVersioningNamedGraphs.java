@@ -114,10 +114,7 @@ public final class ResourceVersioningNamedGraphs implements ResourceVersioning {
     Objects.requireNonNull(contentGraph, "contentGraph");
     this.generator = Objects.requireNonNull(generator, "generator");
     this.clock = Objects.requireNonNull(clock, "clock");
-    if (contentGraph.getIRIString().startsWith(VersioningGraphs.PREFIX)) {
-      throw new IllegalArgumentException("content graph must not be under " + VersioningGraphs.PREFIX
-          + ", which is reserved for the graphs of the library: " + contentGraph.ntriplesString());
-    }
+    ContentGraphBinding.requireNotReserved(contentGraph);
     this.contentGraph = contentGraph;
   }
 
@@ -129,20 +126,10 @@ public final class ResourceVersioningNamedGraphs implements ResourceVersioning {
   @Override
   public void bindContentGraph(final DatasetTx tx) {
     Objects.requireNonNull(tx, "tx");
-    final IRI config = VersioningGraphs.CONFIG;
-    // First-insert guard through contains, not ASK (ADR-0008, ADR-0022): with a fixed
-    // subject and predicate the backend answers it from its own pattern lookup.
-    if (!tx.contains(config, config, VocabVersioning.CONTENT_GRAPH, null)) {
-      final Graph binding = new SimpleGraph();
-      binding.add(config, VocabVersioning.CONTENT_GRAPH, contentGraph);
-      tx.add(config, binding);
-      return;
-    }
-    final List<RDFTerm> recorded = tx.match(config, config, VocabVersioning.CONTENT_GRAPH, null)
-        .stream()
-        .map(Triple::getObject)
-        .toList();
-    if (recorded.size() != 1 || !contentGraph.equals(recorded.getFirst())) {
+    final List<RDFTerm> recorded = ContentGraphBinding.recorded(tx);
+    if (recorded.isEmpty()) {
+      ContentGraphBinding.write(tx, contentGraph);
+    } else if (!ContentGraphBinding.isExactly(recorded, contentGraph)) {
       throw new ContentGraphMismatchException(contentGraph, recorded);
     }
   }

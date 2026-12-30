@@ -22,7 +22,8 @@ import io.kogn.rdf.terms.ReadableGraph;
  * keeps has a fixed IRI of the library ({@link VersioningGraphs}), its terms are
  * {@link VocabVersioning}. A versioned dataset has exactly one content graph: the first
  * use records it in the {@link VersioningGraphs#CONFIG config graph}, every later use
- * checks it and rejects a different one (ADR-0023).</p>
+ * checks it and rejects a different one (ADR-0023). Moving it to another IRI is
+ * {@link VersioningMaintenance#moveContentGraph}.</p>
  *
  * <p><strong>Transactions.</strong> Every operation takes the caller's open
  * {@link DatasetTx} and never opens a transaction of its own, so several operations
@@ -126,8 +127,10 @@ import io.kogn.rdf.terms.ReadableGraph;
  * pattern the {@link #replaceDraft} changed. A {@link #readPublished}, a {@link #history}
  * or a version read of a proxy IRI, on the other hand, does not conflict with a
  * {@link #replaceDraft} of it, which changes none of what they read; operations on
- * disjoint proxy IRIs otherwise commit side by side. Consumers retry reads as well as
- * writes.</p>
+ * disjoint proxy IRIs otherwise commit side by side. A
+ * {@linkplain VersioningMaintenance#moveContentGraph move of the content graph} changes the
+ * binding every operation reads, so every operation still open when it commits fails.
+ * Consumers retry reads as well as writes.</p>
  * <p>The read cost of an
  * operation is O(size of the slice + number of history entries of the proxy IRI),
  * independent of the rest of the dataset, provided the backend has an index for each

@@ -17,7 +17,8 @@ import io.kogn.rdf.terms.RDFTerm;
  * scatter drafts over two graphs, so the operation is refused before it touches the
  * dataset. This is a mismatch between the caller's configuration and the stored data,
  * not a failure of the store: it extends {@link IllegalStateException}, and retrying
- * the same call cannot succeed.</p>
+ * the same call cannot succeed. {@link VersioningMaintenance#moveContentGraph} throws it as
+ * well, if the dataset is not bound to the graph the move starts from.</p>
  *
  * <p>The terms it carries are not serializable; after Java deserialization
  * {@link #requested()} and {@link #recorded()} return {@code null}, the message
@@ -27,7 +28,7 @@ public class ContentGraphMismatchException extends IllegalStateException {
 
   private static final long serialVersionUID = 1L;
 
-  /** The content graph the caller asked for. */
+  /** The content graph the caller named. */
   private final transient IRI requested;
 
   /** The values the config graph records; never empty. */

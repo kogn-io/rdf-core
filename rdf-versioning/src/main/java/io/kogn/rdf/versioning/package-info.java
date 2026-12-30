@@ -7,6 +7,10 @@
  *   <li>{@link io.kogn.rdf.versioning.ResourceVersioning} — the port</li>
  *   <li>{@link io.kogn.rdf.versioning.ResourceVersioningNamedGraphs} — its only
  *       implementation, plain logic over the dataset ports</li>
+ *   <li>{@link io.kogn.rdf.versioning.VersioningMaintenance} — the port for maintenance of a
+ *       versioned dataset as a whole: moving its content graph to another IRI (ADR-0032); its
+ *       only implementation is
+ *       {@link io.kogn.rdf.versioning.VersioningMaintenanceNamedGraphs}</li>
  *   <li>{@link io.kogn.rdf.versioning.VersioningGraphs} — the fixed IRIs of the
  *       library's named graphs</li>
  *   <li>{@link io.kogn.rdf.versioning.VocabVersioning} — the library's vocabulary</li>
